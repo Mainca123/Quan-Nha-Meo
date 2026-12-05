@@ -10,7 +10,7 @@ import {
   renderOrderItemDetails,
   SHIPPING_ZONE_LABELS,
   showToast,
-} from './common.js?v=10';
+} from './common.js?v=11';
 
 const params = new URLSearchParams(window.location.search);
 const SHOP_SLUG = params.get('shop') || 'quan-nha-meo';

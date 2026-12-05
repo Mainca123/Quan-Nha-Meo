@@ -12,7 +12,7 @@ import {
   renderPayBanner,
   SHIPPING_ZONE_LABELS,
   showToast,
-} from '/js/common.js?v=10';
+} from '/js/common.js?v=11';
 
 const SIDEBAR_HTML = `
   <div class="sb-group-label">Quản lý bán hàng</div>

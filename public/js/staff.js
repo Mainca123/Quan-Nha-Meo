@@ -7,7 +7,7 @@ import {
   playTingTing,
   setAuthSession,
   showToast,
-} from '/js/common.js?v=10';
+} from '/js/common.js?v=11';
 import { onDeviceModeChange } from '/js/device.js?v=6';
 
 const ROLE_KEY = 'staff';
@@ -382,7 +382,7 @@ async function enterPortal(user) {
     }
   };
   try {
-    const mod = current.isAdmin ? await import('/js/admin.js?v=20') : await import('/js/staff-daily.js?v=12');
+    const mod = current.isAdmin ? await import('/js/admin.js?v=21') : await import('/js/staff-daily.js?v=13');
     if (signal.aborted) return;
     current.module = mod;
     await mod.mount(mountEl, {

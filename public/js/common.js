@@ -63,10 +63,10 @@ export function renderPayBanner(order) {
     return `<div class="pay-pill-cod">💵 THU HỘ COD: ${formatVnd(order.total_amount)}</div>`;
   }
   if (order.payment_status === 'paid') {
-    return `<div class="pay-pill-paid">✅ ĐÃ THANH TOÁN (CK) — THU 0đ</div>`;
+    return `<div class="pay-pill-paid">✅ ĐÃ CHUYỂN KHOẢN ${formatVnd(order.total_amount)} · KHÔNG THU TIỀN</div>`;
   }
   if (order.payment_status === 'cod_settled') {
-    return `<div class="pay-pill-paid">✅ ĐÃ THU & NỘP QUỸ</div>`;
+    return `<div class="pay-pill-paid">✅ ĐÃ THU ${formatVnd(order.total_amount)} &amp; NỘP QUỸ</div>`;
   }
   if (order.payment_status === 'waiting_transfer') {
     return `<div class="pay-pill-cod">⏳ CHỜ CHUYỂN KHOẢN: ${formatVnd(order.total_amount)}</div>`;
@@ -80,12 +80,15 @@ export function renderOrderItemDetails(item) {
     const cls = item.spicyLevel === 0 ? 'zero' : item.spicyLevel <= 2 ? 'mild' : '';
     parts.push(`<span class="spicy-tag ${cls}">🌶️ Cấp ${item.spicyLevel}</span>`);
     if (item.separateBroth) {
-      parts.push(`<span class="badge badge-info">🥣 Riêng nước & mì</span>`);
+      parts.push(`<span class="badge badge-info">🥣 Riêng nước &amp; mì</span>`);
     }
   }
   if (item.optionType === 'drink') {
-    if (item.sugarLevel) parts.push(`<span class="badge badge-muted">Đường ${escapeHtml(item.sugarLevel)}</span>`);
-    if (item.iceLevel) parts.push(`<span class="badge badge-muted">${escapeHtml(item.iceLevel)}</span>`);
+    if (item.sugarLevel) parts.push(`<span class="badge badge-muted">Đường: ${escapeHtml(item.sugarLevel)}</span>`);
+    if (item.iceLevel) {
+      const iceText = /đá/i.test(String(item.iceLevel)) ? String(item.iceLevel) : `Đá: ${item.iceLevel}`;
+      parts.push(`<span class="badge badge-muted">${escapeHtml(iceText)}</span>`);
+    }
   }
   if (Array.isArray(item.toppings) && item.toppings.length > 0) {
     const names = item.toppings.map((t) => `+ ${escapeHtml(t.name)}`).join(', ');

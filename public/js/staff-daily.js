@@ -11,7 +11,7 @@ import {
   renderPayBanner,
   SHIPPING_ZONE_LABELS,
   showToast,
-} from '/js/common.js?v=10';
+} from '/js/common.js?v=11';
 
 const SIDEBAR_HTML = `
   <div class="sb-group-label">Làm việc hàng ngày</div>
@@ -213,20 +213,32 @@ export async function mount(root, ctx) {
           } else {
             actionBtn = `<button class="btn btn-success btn-block touch-btn" data-act="kitchen-status" data-id="${esc(o.id)}" data-status="delivering">🛵 CHUYỂN SANG ĐANG GIAO</button>`;
           }
+          const shipText = Number(o.ship_fee || 0) > 0 ? `gồm ship ${formatVnd(o.ship_fee)}` : 'Freeship';
+          const addrLine = o.fulfillment_type === 'pickup'
+            ? `🏪 Tự ghé lấy${o.pickup_time ? ' · ' + esc(o.pickup_time) : ''}`
+            : `📍 ${esc(SHIPPING_ZONE_LABELS[o.shipping_zone] || 'Giao tận nơi')}${o.address ? ' — ' + esc(o.address) : ''}`;
           return `<article class="order-card${isPending ? ' is-pending' : ''}">
             <div class="order-top">
               <div><div class="order-code"><span class="order-seq">#${idx + 1}</span> ${esc(o.order_code)}</div><div class="order-time">Đặt lúc ${esc(formatTime(o.created_at))}</div></div>
               ${renderOrderStatusBadge(o.order_status)}
             </div>
             <div class="mt-2 flex gap-2" style="flex-wrap:wrap">${fulfill}${o.fb_name ? `<span class="badge badge-info">FB: ${esc(o.fb_name)}</span>` : ''}</div>
-            <div class="order-person">${esc(o.customer_name)} · <a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a></div>
-            <div class="pay-banner">${renderPayBanner(o)}</div>
+            <div class="order-person">👤 ${esc(o.customer_name)} · <a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a></div>
+            <div class="text-xs muted" style="margin-bottom:8px;line-height:1.45">${addrLine}</div>
             <div class="order-items">
               ${items.map((it) => `<div class="order-item">
-                <div>${esc(it.name)} <span class="badge badge-muted">×${esc(it.qty)}</span></div>
+                <div class="flex justify-between items-center gap-2">
+                  <span>${esc(it.qty)}× ${esc(it.name)}</span>
+                  <span style="color:var(--primary);font-size:14.5px;white-space:nowrap">${formatVnd(it.lineTotal ?? (Number(it.unitPrice || it.price || 0) * Number(it.qty || 1)))}</span>
+                </div>
                 <div class="order-item-details">${renderOrderItemDetails(it)}</div>
               </div>`).join('')}
             </div>
+            <div class="flex justify-between items-center mt-2 text-sm fw-800">
+              <span class="muted">Tổng cộng (${shipText})</span>
+              <span style="font-size:16px;color:var(--primary)">${formatVnd(o.total_amount)}</span>
+            </div>
+            <div class="pay-banner">${renderPayBanner(o)}</div>
             ${o.note ? `<div class="order-note alert alert-warning"><strong>📝 Ghi chú:</strong>&nbsp;${esc(o.note)}</div>` : ''}
             <div class="order-actions">${actionBtn}</div>
           </article>`;
