@@ -32,10 +32,13 @@ const menuControls = document.getElementById('menuControls');
 const categoryTabs = document.getElementById('categoryTabs');
 const searchInput = document.getElementById('searchInput');
 const clearSearchButton = document.getElementById('btnClearSearch');
+const shopNoticeDialog = document.getElementById('shopNoticeDialog');
 let dialogOpener = null;
+let lastAnnouncedStatusKey = '';
 
 const state = {
   shop: null,
+  shopNotice: null,
   categories: [],
   items: [],
   toppings: [],
@@ -43,6 +46,7 @@ const state = {
   selectedCategory: 'all',
   search: '',
   cart: [],
+  placingOrder: false,
   modalItem: null,
   modalQty: 1,
   modalSpicy: 1,
@@ -215,6 +219,7 @@ async function loadShop(silent = false) {
     state.shiftStatus = data.shiftStatus;
 
     renderHeader();
+    renderShopNotice();
     renderCategories();
     renderMenu();
     if (document.getElementById('checkoutModal').classList.contains('open')) {
@@ -248,8 +253,14 @@ async function loadShop(silent = false) {
 
 function connectPublicRealtime() {
   const es = new EventSource(`/api/public/stream?shop=${encodeURIComponent(SHOP_SLUG)}`);
-  es.addEventListener('menu_updated', () => loadShop(true).catch(() => {}));
-  es.addEventListener('shop_updated', () => loadShop(true).catch(() => {}));
+  const refresh = () => {
+    // An ongoing request may have read the shop before this event.
+    const pending = loadShopInFlight?.catch(() => {}) || Promise.resolve();
+    pending.then(() => loadShop(true)).catch(() => {});
+  };
+  es.addEventListener('connected', refresh);
+  es.addEventListener('menu_updated', refresh);
+  es.addEventListener('shop_updated', refresh);
   es.addEventListener('order_updated', () => syncActiveOrdersByPhone().catch(() => {}));
   createAutoRefresher(() => Promise.all([loadShop(true), syncActiveOrdersByPhone()]), 20000);
 }
@@ -284,6 +295,7 @@ function renderHeader() {
   const compactShift = {
     midday_break: 'Nghỉ trưa · Nhận đặt trước',
     paused: 'Tạm ngưng nhận đơn',
+    closed_temp: 'Nghỉ bán tạm thời',
     closed: 'Ngoài giờ mở cửa',
   };
   strip.dataset.shift = shiftStatus.isOpen ? 'open' : 'closed';
@@ -291,15 +303,91 @@ function renderHeader() {
   strip.title = [shiftStatus.label, shiftStatus.nextShiftText].filter(Boolean).join(' · ');
 
   const alerts = [];
-  if (shop.is_paused) {
-    alerts.push(`<div class="alert alert-danger mb-2">⏸️ <div><strong>Quán đang tạm ngưng nhận đơn:</strong> ${escapeHtml(shop.pause_message || 'Vui lòng quay lại sau ít phút.')}</div></div>`);
-  } else if (shop.is_overloaded) {
-    alerts.push(`<div class="alert alert-warning mb-2">🔥 <div><strong>Quán đang đông khách.</strong> Thời gian chuẩn bị và giao dự kiến khoảng <strong>${escapeHtml(shop.overload_minutes)} phút</strong>.</div></div>`);
-  }
   if (URL_SOURCE === 'fb' || URL_FB_NAME) {
     alerts.push(`<div class="alert alert-info mb-2">💬 <div>Bạn đang đặt từ <strong>Fanpage Facebook</strong>${URL_FB_NAME ? ` (${escapeHtml(URL_FB_NAME)})` : ''}.</div></div>`);
   }
   document.getElementById('bannerAlerts').innerHTML = alerts.join('');
+}
+
+function getShopNotice(shop) {
+  if (shop.is_closed_temp) {
+    return {
+      status: 'closed',
+      icon: '🔴',
+      title: 'Quán đang nghỉ bán tạm thời',
+      message: shop.close_reason || 'Hẹn gặp lại bạn khi quán mở bán nhé!',
+      canOrder: false,
+    };
+  }
+  if (shop.is_paused) {
+    return {
+      status: 'paused',
+      icon: '⏸️',
+      title: 'Quán đang tạm ngưng nhận đơn',
+      message: shop.pause_message || 'Bạn quay lại sau ít phút nhé!',
+      canOrder: false,
+    };
+  }
+  if (shop.is_overloaded) {
+    return {
+      status: 'busy',
+      icon: '🔥',
+      title: 'Quán đang đông khách',
+      message: `Thời gian chờ dự kiến khoảng ${shop.overload_minutes} phút. Bạn vẫn có thể đặt món trước nhé!`,
+      canOrder: true,
+    };
+  }
+  return null;
+}
+
+function isOrderingBlocked() {
+  return state.shopNotice?.canOrder === false;
+}
+
+function renderPlaceOrderButton() {
+  const button = document.getElementById('btnPlaceOrder');
+  button.disabled = state.placingOrder || isOrderingBlocked();
+  button.textContent = state.placingOrder ? 'Đang gửi đơn...' : 'Xác nhận đặt đơn';
+}
+
+function renderShopNotice() {
+  const notice = getShopNotice(state.shop);
+  state.shopNotice = notice;
+  const key = notice ? JSON.stringify([notice.status, notice.message]) : '';
+  if (key === lastAnnouncedStatusKey) return;
+  lastAnnouncedStatusKey = key;
+
+  const blocked = isOrderingBlocked();
+  const banner = document.getElementById('shopStatusBanner');
+  banner.classList.toggle('hidden', !notice);
+  document.getElementById('heroMenuAction').textContent = blocked ? 'Xem thực đơn' : 'Đặt món ngay';
+  document.getElementById('btnAddToCart').disabled = blocked;
+  document.getElementById('btnBuyNowModal').disabled = blocked;
+  renderPlaceOrderButton();
+
+  const itemNotice = document.getElementById('itemOrderNotice');
+  const checkoutNotice = document.getElementById('checkoutOrderNotice');
+  itemNotice.classList.toggle('hidden', !blocked);
+  checkoutNotice.classList.toggle('hidden', !notice);
+  if (notice) {
+    banner.dataset.status = checkoutNotice.dataset.status = notice.status;
+    banner.querySelector('.store-status-icon').textContent = notice.icon;
+    banner.querySelector('strong').textContent = notice.title;
+    banner.querySelector('p').textContent = notice.message;
+    checkoutNotice.textContent = `${notice.title}. ${notice.message}`;
+    if (blocked) itemNotice.textContent = checkoutNotice.textContent;
+  }
+  if (document.getElementById('checkoutModal').classList.contains('open')) renderCheckoutModal();
+
+  if (!notice) {
+    shopNoticeDialog.close();
+    return;
+  }
+  shopNoticeDialog.dataset.status = notice.status;
+  shopNoticeDialog.querySelector('.store-status-icon').textContent = notice.icon;
+  document.getElementById('shopNoticeTitle').textContent = notice.title;
+  document.getElementById('shopNoticeMessage').textContent = notice.message;
+  if (!shopNoticeDialog.open) shopNoticeDialog.showModal();
 }
 
 function renderCategories() {
@@ -349,6 +437,7 @@ function syncCartBadges() {
 function renderMenuCard(item, { featured = false, categoryName } = {}) {
   const name = escapeHtml(item.name);
   const soldOut = !item.is_available;
+  const orderDisabled = isOrderingBlocked() ? 'disabled' : '';
   const isNew = searchKey(item.description).includes('mon moi');
   const inCartQty = getItemCartQty(item.id);
   let tag = '';
@@ -378,8 +467,8 @@ function renderMenuCard(item, { featured = false, categoryName } = {}) {
         soldOut
           ? '<div class="store-soldout-bar" aria-disabled="true">Tạm hết món</div>'
           : `<div class="store-card-actions">
-              <button type="button" class="store-card-btn" data-card-add="${escapeHtml(item.id)}">＋ Giỏ hàng</button>
-              <button type="button" class="store-card-btn buy-now" data-card-buy="${escapeHtml(item.id)}">Mua ngay</button>
+              <button type="button" class="store-card-btn" data-card-add="${escapeHtml(item.id)}" ${orderDisabled}>＋ Giỏ hàng</button>
+              <button type="button" class="store-card-btn buy-now" data-card-buy="${escapeHtml(item.id)}" ${orderDisabled}>Mua ngay</button>
             </div>`
       }
     </div>
@@ -560,6 +649,7 @@ function openCheckoutFlow() {
 }
 
 function addModalItemToCart(buyNow = false) {
+  if (isOrderingBlocked()) return showToast(state.shopNotice.title, 'error');
   const item = state.modalItem;
   if (!item) return;
   const chosenToppings = state.toppings.filter((t) => state.modalToppingIds.has(t.id));
@@ -591,6 +681,7 @@ function addModalItemToCart(buyNow = false) {
 }
 
 function quickBuyItem(itemId) {
+  if (isOrderingBlocked()) return showToast(state.shopNotice.title, 'error');
   const item = state.items.find((i) => i.id === Number(itemId));
   if (!item || !item.is_available) return;
   // Mỳ cay & Đồ uống cần chọn cấp độ cay / đường-đá -> mở modal tùy chọn nhanh
@@ -658,7 +749,7 @@ function renderCheckoutModal() {
           <div class="qty-box" role="group" aria-label="Số lượng ${escapeHtml(c.name)}">
             <button type="button" class="qty-btn" data-cart-dec="${idx}" aria-label="Giảm số lượng">−</button>
             <span class="fw-800">${c.qty}</span>
-            <button type="button" class="qty-btn" data-cart-inc="${idx}" aria-label="Tăng số lượng" ${c.qty >= 50 ? 'disabled' : ''}>+</button>
+            <button type="button" class="qty-btn" data-cart-inc="${idx}" aria-label="Tăng số lượng" ${c.qty >= 50 || isOrderingBlocked() ? 'disabled' : ''}>+</button>
           </div>
         </div>
       </div>`
@@ -750,6 +841,8 @@ async function checkTrustForPhone(phone) {
 }
 
 async function placeOrder() {
+  if (state.placingOrder) return;
+  if (isOrderingBlocked()) return showToast(state.shopNotice.title, 'error');
   if (state.cart.length === 0) return showToast('Giỏ hàng đang trống', 'error');
   const submittedItems = [...state.cart];
   const customerPhone = document.getElementById('custPhone').value.trim();
@@ -760,9 +853,8 @@ async function placeOrder() {
   const pickupTime = document.getElementById('pickupTime').value;
   const note = document.getElementById('orderNote').value.trim();
 
-  const btn = document.getElementById('btnPlaceOrder');
-  btn.disabled = true;
-  btn.textContent = 'Đang gửi đơn...';
+  state.placingOrder = true;
+  renderPlaceOrderButton();
   try {
     const res = await apiFetch('/api/public/orders', {
       method: 'POST',
@@ -807,8 +899,8 @@ async function placeOrder() {
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = 'Xác nhận đặt đơn';
+    state.placingOrder = false;
+    renderPlaceOrderButton();
   }
 }
 
@@ -1211,6 +1303,7 @@ document.getElementById('cartItemsList').addEventListener('click', (e) => {
   const dec = e.target.closest('[data-cart-dec]');
   const inc = e.target.closest('[data-cart-inc]');
   if (!dec && !inc) return;
+  if (inc && isOrderingBlocked()) return;
   const index = Number(dec ? dec.dataset.cartDec : inc.dataset.cartInc);
   const item = state.cart[index];
   const removed = dec && item.qty <= 1;
@@ -1355,6 +1448,7 @@ document.querySelectorAll('.modal-backdrop').forEach((bd) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (shopNoticeDialog.open) return;
   const dialog = document.querySelector('.store-backdrop.open');
   if (!dialog) return;
   if (e.key === 'Escape') {

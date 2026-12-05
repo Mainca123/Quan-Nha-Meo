@@ -20,6 +20,10 @@ Tất cả endpoint hỗ trợ multi-tenant qua query `?shop=quan-nha-meo` (mặ
 - `GET /health` -> `{ ok: true, db: 'sqlite'|'postgres', ramMB, uptimeSec }`
 - `GET /api/public/shop?shop=quan-nha-meo`
   - Response: `{ shop, categories, items, toppings, shiftStatus: { isOpen, label, nextShiftText } }`
+  - `shop` có `is_closed_temp` (boolean) và `close_reason` (chuỗi). Khi nghỉ bán, `shiftStatus.code` là `closed_temp` và `shiftStatus.acceptingOrders` là `false`.
+- `GET /api/public/stream?shop=quan-nha-meo` gửi sự kiện `shop_updated` với các trường trạng thái trong `shop`.
+- `GET /api/public/bot-greeting?shop=quan-nha-meo&psid=...` trả về `{ status, canOrder, greetingText, version: 'v2', content: { messages } }` cho Botcake.
+  - Thứ tự ưu tiên là `closed` → `paused` → `busy` → `open`. Lời chào có nút đặt món ở trạng thái `busy` và `open`. Tham số `psid` được đưa vào liên kết đặt món khi có giá trị.
 - `GET /api/public/trust?phone=098...&shop=quan-nha-meo`
   - Kiểm tra uy tín SĐT để quyết định quyền COD:
   - Response: `{ phone, knownCustomer, successfulOrders, boomCount, isBlacklisted, codAllowedByHistory, codMaxAmount, bankInfo }`
@@ -54,6 +58,7 @@ Tất cả endpoint hỗ trợ multi-tenant qua query `?shop=quan-nha-meo` (mặ
     ```
   - Server tự tính giá, kiểm tra chống bom hàng (nếu bị ép VietQR sẽ trả 400 hoặc tự xác thực), tạo mã đơn `QNM...`, tạo `vietqrUrl`.
   - Response `201`: `{ order, vietqrUrl, bankInfo }`
+  - Response `400` khi quán nghỉ bán tạm thời, với `error` là `Quán hiện đang nghỉ bán tạm thời.` hoặc kèm lý do sau dấu hai chấm.
 - `GET /api/public/orders/:code` -> `{ order, vietqrUrl, bankInfo }`
 - `POST /api/public/orders/:code/cancel` -> Khách tự hủy đơn (CHỈ cho phép khi `order_status === 'pending_confirm'` hoặc `'pending_payment'`). Body: `{ phone, reason? }`.
 - `POST /api/public/orders/:code/mark-transferred` -> Khách bấm "Tôi đã chuyển khoản" (đổi `customer_marked_paid = 1`, báo hiệu lên màn hình Admin/Bếp để duyệt nhanh nếu chưa dùng webhook tự động).
@@ -73,6 +78,14 @@ Tất cả endpoint hỗ trợ multi-tenant qua query `?shop=quan-nha-meo` (mặ
   - Body: `{ is_available: boolean }` (1-click báo hết món / có lại).
 - `GET /api/kitchen/menu` -> `{ categories, items, toppings }`
 
+## Staff APIs
+
+Các API trạng thái quán yêu cầu đăng nhập với vai trò `staff`, `kitchen`, `shipper` hoặc `admin`.
+
+- `GET /api/staff/pending-transfers` trả về `{ orders, shopStatus }`.
+- `GET /api/staff/shop-status` trả về `{ shopStatus }`, gồm `is_closed_temp`, `close_reason` và các trường tạm ngưng, quá tải.
+- `PATCH /api/staff/shop-status` nhận các trường trạng thái cần cập nhật, phát `shop_updated` và trả về `{ shopStatus }`. Lý do nghỉ bán tối đa 200 ký tự.
+
 ## Shipper APIs (Role: `shipper` hoặc `admin`)
 - `GET /api/shipper/orders` -> `{ readyOrders, myDeliveringOrders, completedToday, cashHoldingTotal }`
 - `GET /api/shipper/stream?token=...` -> SSE real-time (`event: new_order`, `event: order_updated`).
@@ -82,7 +95,7 @@ Tất cả endpoint hỗ trợ multi-tenant qua query `?shop=quan-nha-meo` (mặ
 
 ## Admin APIs (Role: `admin`)
 - `GET /api/admin/dashboard` -> `{ statsToday, orders, codByShipper, shop, recentAuditLogs }`
-- `PATCH /api/admin/shop` -> Cập nhật cài đặt quán: `is_overloaded`, `overload_minutes`, `is_paused`, `pause_message`, `bank_id`, `bank_account`, `bank_owner`, `cod_max_amount`, `morning_open`, `morning_close`, `evening_open`, `evening_close`, `free_ship_zones_note`, `default_ship_fee`.
+- `PATCH /api/admin/shop` cập nhật cài đặt quán, phát `shop_updated` và trả về `{ shop }`. Các trường được cập nhật gồm `is_closed_temp`, `close_reason`, `is_overloaded`, `overload_minutes`, `is_paused`, `pause_message`, `bank_id`, `bank_account`, `bank_owner`, `cod_max_amount`, `morning_open`, `morning_close`, `evening_open`, `evening_close`, `free_ship_zones_note`, `default_ship_fee`. Lý do nghỉ bán tối đa 200 ký tự.
 - `POST /api/admin/orders/:id/confirm-payment` -> Admin xác nhận đã nhận tiền chuyển khoản (`payment_status = 'paid'`, nếu đang `pending_payment` -> `pending_confirm` để đẩy ngay xuống Bếp!).
 - `POST /api/admin/orders/:id/cancel` -> Admin hủy đơn (kèm `reason`, đánh dấu `refund_needed` nếu đã thanh toán).
 - `POST /api/admin/orders/:id/mark-refunded` -> Đánh dấu đã hoàn tiền cho khách.

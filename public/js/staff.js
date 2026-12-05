@@ -32,8 +32,10 @@ const shopDialog = byId('shopControlModal');
 const shopError = byId('shopControlError');
 const overloadMinutes = byId('overloadMinutes');
 const pauseMessage = byId('pauseMessage');
+const closeReason = byId('closeReason');
 const overloadButton = byId('toggleOverload');
 const pauseButton = byId('togglePause');
+const closedTempButton = byId('toggleClosedTemp');
 const soundButton = byId('soundToggle');
 const signedInDialogs = [accountMenu, shopDialog, moreMenu];
 
@@ -64,9 +66,14 @@ function setPageTitle(title) {
 
 function renderShopStatus(shop) {
   shopStatus = shop;
-  const state = !shop ? 'loading' : shop.is_paused ? 'paused' : shop.is_overloaded ? 'busy' : 'open';
+  let state = 'loading';
+  if (shop?.is_closed_temp) state = 'closed';
+  else if (shop?.is_paused) state = 'paused';
+  else if (shop?.is_overloaded) state = 'busy';
+  else if (shop) state = 'open';
   const label = {
     loading: 'Đang tải',
+    closed: '🔴 Nghỉ tạm thời',
     paused: '⏸️ Tạm ngưng',
     busy: `🔥 Quá tải ${shop?.overload_minutes ?? 35}p`,
     open: 'Đang mở',
@@ -74,17 +81,19 @@ function renderShopStatus(shop) {
   shopStatusButton.dataset.status = state;
   shopStatusButton.disabled = !shop;
   shopStatusButton.querySelector('.topbar-label').textContent = label;
-  const accessibleLabel = `Quá tải / Tạm nghỉ · ${label}`;
+  const accessibleLabel = `Trạng thái quán · ${label}`;
   shopStatusButton.setAttribute('aria-label', accessibleLabel);
   shopStatusButton.title = accessibleLabel;
   overloadButton.textContent = shop?.is_overloaded ? 'Tắt quá tải' : 'Bật quá tải';
   pauseButton.textContent = shop?.is_paused ? 'Mở nhận đơn' : 'Tạm ngưng';
+  closedTempButton.textContent = shop?.is_closed_temp ? 'Mở bán lại' : 'Nghỉ bán tạm thời';
 }
 
 shopStatusButton.addEventListener('click', () => {
   if (!shopStatus) return;
   overloadMinutes.value = shopStatus.overload_minutes ?? 35;
   pauseMessage.value = shopStatus.pause_message || '';
+  closeReason.value = shopStatus.close_reason || '';
   shopError.textContent = '';
   shopDialog.showModal();
 });
@@ -93,7 +102,7 @@ async function saveShopStatus(fields, message) {
   const current = session;
   if (!current || current.savingShop) return;
   current.savingShop = true;
-  overloadButton.disabled = pauseButton.disabled = true;
+  closedTempButton.disabled = overloadButton.disabled = pauseButton.disabled = true;
   shopError.textContent = '';
   try {
     const result = await apiFetch(current.isAdmin ? '/api/admin/shop' : '/api/staff/shop-status', {
@@ -106,6 +115,7 @@ async function saveShopStatus(fields, message) {
     showToast(message, 'success');
     // Queue a read after the write so an earlier snapshot cannot overwrite it.
     current.refreshShop?.().catch(current.handleBackgroundError);
+    return true;
   } catch (error) {
     if (session !== current) return;
     if (error.status === 401) handleSessionExpired();
@@ -114,16 +124,37 @@ async function saveShopStatus(fields, message) {
   } finally {
     if (session === current) {
       current.savingShop = false;
-      overloadButton.disabled = pauseButton.disabled = false;
+      closedTempButton.disabled = overloadButton.disabled = pauseButton.disabled = false;
     }
   }
 }
+
+byId('closedTempForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!shopStatus) return;
+  const closed = !shopStatus.is_closed_temp;
+  const reason = closed ? closeReason.value.trim() : '';
+  const ok = await confirmAction({
+    title: closed ? 'Nghỉ bán tạm thời?' : 'Mở bán lại?',
+    message: closed
+      ? 'Trang đặt món và bot Messenger sẽ báo khách quán nghỉ bán. Đơn mới sẽ bị khóa.'
+      : 'Gỡ thông báo nghỉ bán. Quán sẽ tiếp tục nhận đơn nếu đã tắt chế độ tạm ngưng.',
+    confirmText: closed ? 'Nghỉ bán tạm thời' : 'Mở bán lại',
+    danger: closed,
+  });
+  if (!ok) return;
+  const saved = await saveShopStatus(
+    { is_closed_temp: closed, close_reason: reason },
+    closed ? 'Đã bật nghỉ bán tạm thời.' : 'Đã gỡ chế độ nghỉ bán tạm thời.',
+  );
+  if (saved) closeReason.value = shopStatus.close_reason;
+});
 
 byId('overloadForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!shopStatus) return;
   const enabled = !shopStatus.is_overloaded;
-  const mins = Math.max(0, Number(overloadMinutes.valueAsNumber) || 35);
+  const mins = overloadMinutes.valueAsNumber;
   const ok = await confirmAction({
     title: enabled ? 'Bật cảnh báo Quá tải?' : 'Tắt cảnh báo Quá tải?',
     message: enabled

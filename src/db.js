@@ -301,14 +301,16 @@ async function createSchema() {
   const migrations = [
     `ALTER TABLE shops ADD COLUMN sepay_api_key TEXT DEFAULT 'quannhameo-sepay-key'`,
     `ALTER TABLE shops ADD COLUMN sepay_prefix TEXT DEFAULT 'QNM'`,
+    `ALTER TABLE shops ADD COLUMN is_closed_temp INTEGER DEFAULT 0`,
+    `ALTER TABLE shops ADD COLUMN close_reason TEXT DEFAULT ''`,
     `ALTER TABLE customers ADD COLUMN fb_psid TEXT DEFAULT ''`,
     `ALTER TABLE orders ADD COLUMN fb_psid TEXT DEFAULT ''`,
   ];
   for (const m of migrations) {
     try {
       await execute(m);
-    } catch {
-      // Column already exists
+    } catch (err) {
+      if (err.code !== '42701' && !err.message.startsWith('duplicate column name:')) throw err;
     }
   }
 }

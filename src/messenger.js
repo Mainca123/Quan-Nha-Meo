@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import './env.js';
 
 const GRAPH_VERSION = 'v21.0';
+const DEFAULT_PUBLIC_BASE_URL = 'https://quan-nha-meo.onrender.com';
 
 function getPageAccessToken() {
   return String(process.env.FB_PAGE_ACCESS_TOKEN || '').trim();
@@ -60,18 +61,13 @@ async function callSendApi(payload) {
   }
 }
 
-async function callBotcakeSendText(psid, text, useTag = true) {
+async function callBotcakeSendContent(psid, data, useTag = true) {
   const cfg = getBotcakeConfig();
   if (!cfg) return { ok: false, skipped: true };
   const url = `https://botcake.io/api/public_api/v1/pages/${encodeURIComponent(cfg.pageId)}/flows/send_content`;
   const payload = {
     psid: String(psid),
-    data: {
-      version: 'v2',
-      content: {
-        messages: [{ type: 'text', text }],
-      },
-    },
+    data,
     messaging_type: useTag ? 'MESSAGE_TAG' : 'RESPONSE',
     ...(useTag ? { tag: 'POST_PURCHASE_UPDATE' } : {}),
   };
@@ -90,7 +86,7 @@ async function callBotcakeSendText(psid, text, useTag = true) {
       console.error('[Botcake] Send API error:', res.status, data?.message || data?.error_message || JSON.stringify(data).slice(0, 180));
       return { ok: false, error: data?.message || `HTTP ${res.status}` };
     }
-    console.log('[Botcake] Sent order update OK');
+    console.log('[Botcake] Sent message OK');
     return { ok: true };
   } catch (err) {
     console.error('[Botcake] Network error:', err?.message || err);
@@ -136,9 +132,10 @@ export async function sendOrderStatusNotification(order, psid, shopName = 'Quán
 
   // Prefer Botcake Public API when configured (works for 100% of real customers without Meta Business Verification)
   if (getBotcakeConfig()) {
-    const bcRes = await callBotcakeSendText(recipientId, text, true);
+    const data = { version: 'v2', content: { messages: [{ type: 'text', text }] } };
+    const bcRes = await callBotcakeSendContent(recipientId, data);
     if (!bcRes.ok && !bcRes.skipped) {
-      await callBotcakeSendText(recipientId, text, false);
+      await callBotcakeSendContent(recipientId, data, false);
     }
     return;
   }
@@ -159,9 +156,39 @@ export async function sendOrderStatusNotification(order, psid, shopName = 'Quán
   }
 }
 
-export async function handleIncomingMessengerWebhook(body, publicBaseUrl) {
-  if (!body || body.object !== 'page' || !Array.isArray(body.entry)) return;
-  const baseUrl = String(process.env.PUBLIC_BASE_URL || publicBaseUrl || 'https://quan-nha-meo.onrender.com').replace(/\/+$/, '');
+export function buildMessengerOrderUrl(publicBaseUrl, shopSlug, psid) {
+  const baseUrl = (process.env.PUBLIC_BASE_URL?.trim() || publicBaseUrl || DEFAULT_PUBLIC_BASE_URL).replace(/\/+$/, '');
+  const url = new URL(`${baseUrl}/`);
+  url.searchParams.set('src', 'fb');
+  if (shopSlug && shopSlug !== 'quan-nha-meo') url.searchParams.set('shop', shopSlug);
+  if (psid) url.searchParams.set('psid', psid);
+  return url.href;
+}
+
+export function buildShopStatusGreeting(shop, orderUrl) {
+  const name = shop.name || 'Quán Nhà Mèo';
+  let status = 'open';
+  let greetingText = `Chào bạn đến với ${name} 🐱🍜\nBạn có thể đặt món và nhận cập nhật đơn hàng ngay tại đây nhé!`;
+
+  if (Number(shop.is_closed_temp)) {
+    status = 'closed';
+    greetingText = `🔴 ${name} đang nghỉ bán tạm thời.\n${shop.close_reason || 'Hẹn gặp lại bạn khi quán mở bán nhé!'}`;
+  } else if (Number(shop.is_paused)) {
+    status = 'paused';
+    greetingText = `⏸️ ${name} đang tạm ngưng nhận đơn.\n${shop.pause_message || 'Bạn quay lại sau ít phút nhé!'}`;
+  } else if (Number(shop.is_overloaded)) {
+    status = 'busy';
+    greetingText = `🔥 ${name} đang đông khách. Thời gian chờ dự kiến khoảng ${Number(shop.overload_minutes ?? 35)} phút. Bạn vẫn có thể đặt món trước nhé!`;
+  }
+
+  const canOrder = status === 'open' || status === 'busy';
+  const message = { type: 'text', text: greetingText };
+  if (canOrder) message.buttons = [{ type: 'url', title: '🍜 Đặt món ngay', url: orderUrl }];
+  return { status, canOrder, greetingText, version: 'v2', content: { messages: [message] } };
+}
+
+export async function handleIncomingMessengerWebhook(body, publicBaseUrl, shop) {
+  if (!shop || body?.object !== 'page' || !Array.isArray(body.entry)) return;
 
   for (const entry of body.entry) {
     const events = Array.isArray(entry?.messaging) ? entry.messaging : [];
@@ -171,36 +198,26 @@ export async function handleIncomingMessengerWebhook(body, publicBaseUrl) {
       if (ev?.message?.is_echo) continue;
       if (!ev?.message && !ev?.postback) continue;
 
-      const orderUrl = `${baseUrl}/?src=fb&psid=${encodeURIComponent(senderId)}`;
-      const btnRes = await callSendApi({
-        recipient: { id: senderId },
-        messaging_type: 'RESPONSE',
-        message: {
-          attachment: {
-            type: 'template',
-            payload: {
-              template_type: 'button',
-              text: 'Chào bạn đến với Quán Nhà Mèo 🐱🍜\nBấm nút bên dưới để đặt món nhanh — Bot sẽ tự động nhắn báo từng bước (đã nhận đơn → đang nấu → đang giao) ngay tại đây nhé!',
-              buttons: [
-                {
-                  type: 'web_url',
-                  url: orderUrl,
-                  title: '🍜 Đặt món ngay',
-                },
-              ],
-            },
+      const orderUrl = buildMessengerOrderUrl(publicBaseUrl, shop.slug, senderId);
+      const { greetingText, version, content } = buildShopStatusGreeting(shop, orderUrl);
+      const button = content.messages[0].buttons?.[0];
+      const response = { recipient: { id: senderId }, messaging_type: 'RESPONSE' };
+      const message = button ? {
+        attachment: {
+          type: 'template',
+          payload: {
+            template_type: 'button',
+            text: greetingText,
+            buttons: [{ type: 'web_url', url: button.url, title: button.title }],
           },
         },
-      });
-      if (!btnRes.ok && !btnRes.skipped) {
-        await callSendApi({
-          recipient: { id: senderId },
-          messaging_type: 'RESPONSE',
-          message: {
-            text: `Chào bạn đến với Quán Nhà Mèo 🐱🍜\nĐặt món trực tiếp tại đây để nhận thông báo trạng thái đơn tự động:\n${orderUrl}`,
-          },
-        });
+      } : { text: greetingText };
+
+      let result = await callSendApi({ ...response, message });
+      if (button && !result.ok && !result.skipped) {
+        result = await callSendApi({ ...response, message: { text: `${greetingText}\n${orderUrl}` } });
       }
+      if (!result.ok) await callBotcakeSendContent(senderId, { version, content }, false);
     }
   }
 }

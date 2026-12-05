@@ -39,6 +39,8 @@ try {
   const shopRes = await api('/api/public/shop');
   assert.equal(shopRes.status, 200);
   assert.equal(shopRes.data.shop.name, 'Quán Nhà Mèo');
+  assert.equal(shopRes.data.shop.is_closed_temp, false);
+  assert.equal(shopRes.data.shop.close_reason, '');
   assert.ok(shopRes.data.items.length >= 60, `Expected >= 60 menu items, got ${shopRes.data.items.length}`);
   assert.equal(shopRes.data.toppings.length, 4);
   console.log(`✓ Loaded ${shopRes.data.items.length} menu items & ${shopRes.data.toppings.length} toppings for ${shopRes.data.shop.name}`);
@@ -317,6 +319,93 @@ try {
   assert.equal(autoVerify.data.order.payment_status, 'paid');
   assert.equal(autoVerify.data.order.order_status, 'pending_confirm');
   console.log(`✓ Unified Staff (nv) auto-verified bank transfer code ${code2} & pushed to Kitchen!`);
+
+  // Check temporary closure, status priority and the public Botcake greeting.
+  const reason = 'Quán nghỉ chiều nay, mở lại 09:30 ngày mai';
+  const pauseMessage = 'Bếp đang chuẩn bị thêm nguyên liệu.';
+  const patchStatus = (url, headers, changes) => api(url, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(changes),
+  });
+  const staffStatusUrl = '/api/staff/shop-status';
+  const adminShopUrl = '/api/admin/shop';
+  const closed = await patchStatus(staffStatusUrl, nvHeaders, {
+    is_closed_temp: true,
+    close_reason: reason,
+    is_paused: true,
+    pause_message: pauseMessage,
+    is_overloaded: true,
+    overload_minutes: 55,
+  });
+  assert.equal(closed.status, 200);
+  const closedShop = await api('/api/public/shop');
+  assert.equal(closedShop.data.shiftStatus.code, 'closed_temp');
+  assert.equal(closedShop.data.shiftStatus.acceptingOrders, false);
+  const staffStatus = await api(staffStatusUrl, { headers: nvHeaders });
+  const transfers = await api('/api/staff/pending-transfers', { headers: nvHeaders });
+  const dashboard = await api('/api/admin/dashboard', { headers: adminHeaders });
+  for (const shop of [
+    closed.data.shopStatus, closedShop.data.shop, staffStatus.data.shopStatus,
+    transfers.data.shopStatus, dashboard.data.shop,
+  ]) {
+    assert.equal(shop.is_closed_temp, true);
+    assert.equal(shop.close_reason, reason);
+  }
+
+  const tryOrder = () => api('/api/public/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      customerName: 'Khách thử trạng thái quán',
+      customerPhone: '0987111333',
+      fulfillmentType: 'pickup',
+      paymentMethod: 'vietqr',
+      items: [{ itemId: myCayItem.id, qty: 1 }],
+    }),
+  });
+  assert.deepEqual(await tryOrder(), {
+    status: 400,
+    data: { error: `Quán hiện đang nghỉ bán tạm thời: ${reason}` },
+  });
+
+  async function checkGreeting(status, canOrder, message) {
+    const greeting = await api('/api/public/bot-greeting?shop=quan-nha-meo&psid=123456');
+    assert.equal(greeting.status, 200);
+    assert.equal(greeting.data.status, status);
+    assert.equal(greeting.data.canOrder, canOrder);
+    assert.equal(greeting.data.version, 'v2');
+    assert.ok(greeting.data.greetingText.includes(message));
+    const [card] = greeting.data.content.messages;
+    assert.equal(card.type, 'text');
+    assert.equal(card.text, greeting.data.greetingText);
+    if (canOrder) {
+      const [button] = card.buttons;
+      assert.equal(button.type, 'url');
+      assert.equal(button.title, '🍜 Đặt món ngay');
+      assert.equal(new URL(button.url).searchParams.get('psid'), '123456');
+    } else {
+      assert.equal(card.buttons, undefined);
+    }
+  }
+  await checkGreeting('closed', false, reason);
+
+  const clearedReason = await patchStatus(adminShopUrl, adminHeaders, { close_reason: '' });
+  assert.equal(clearedReason.data.shop.close_reason, '');
+  assert.deepEqual(await tryOrder(), {
+    status: 400,
+    data: { error: 'Quán hiện đang nghỉ bán tạm thời.' },
+  });
+  const reopened = await patchStatus(adminShopUrl, adminHeaders, { is_closed_temp: false });
+  assert.equal(reopened.data.shop.is_closed_temp, false);
+  await checkGreeting('paused', false, pauseMessage);
+  assert.deepEqual(await tryOrder(), { status: 400, data: { error: pauseMessage } });
+
+  assert.equal((await patchStatus(staffStatusUrl, nvHeaders, { is_paused: false })).status, 200);
+  await checkGreeting('busy', true, '55 phút');
+  assert.equal((await tryOrder()).status, 201);
+  assert.equal((await patchStatus(adminShopUrl, adminHeaders, { is_overloaded: false })).status, 200);
+  await checkGreeting('open', true, 'Chào bạn đến với Quán Nhà Mèo');
+  console.log('✓ Staff and admin closure, order blocking, status priority & Botcake v2 greeting passed!');
 
   // Verify storefront & unified staff portal routes all serve HTTP 200
   for (const pagePath of ['/', '/staff', '/kitchen', '/shipper', '/admin']) {

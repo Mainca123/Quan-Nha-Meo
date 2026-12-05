@@ -13,6 +13,8 @@ import {
   isMessengerConfigured,
   verifyMessengerSignature,
   sendOrderStatusNotification,
+  buildMessengerOrderUrl,
+  buildShopStatusGreeting,
   handleIncomingMessengerWebhook,
 } from './messenger.js';
 import { seedIfEmpty } from './seed.js';
@@ -258,7 +260,27 @@ function parseHm(hm, fallback) {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+function formatShopStatus(shop) {
+  return {
+    is_closed_temp: Boolean(Number(shop?.is_closed_temp)),
+    close_reason: shop?.close_reason || '',
+    is_overloaded: Boolean(Number(shop?.is_overloaded)),
+    overload_minutes: Number(shop?.overload_minutes ?? 35),
+    is_paused: Boolean(Number(shop?.is_paused)),
+    pause_message: shop?.pause_message || '',
+  };
+}
+
 function computeShiftStatus(shop) {
+  if (Number(shop.is_closed_temp)) {
+    return {
+      isOpen: false,
+      acceptingOrders: false,
+      code: 'closed_temp',
+      label: 'Quán hiện đang nghỉ bán tạm thời',
+      nextShiftText: shop.close_reason || 'Hẹn gặp lại bạn khi quán mở bán nhé!',
+    };
+  }
   if (Number(shop.is_paused)) {
     return {
       isOpen: false,
@@ -349,6 +371,10 @@ function getBankInfo(shop) {
 
 async function getShopBySlug(slug) {
   return queryOne('SELECT * FROM shops WHERE slug = ?', [slug || 'quan-nha-meo']);
+}
+
+function getRequestBaseUrl(req) {
+  return `${isHttpsRequest(req) ? 'https' : 'http'}://${req.headers.host || 'quan-nha-meo.onrender.com'}`;
 }
 
 async function writeAudit(shopId, actor, action, targetType, targetId, detail = '') {
@@ -594,10 +620,7 @@ async function handleApi(req, res, urlObj) {
         morning_close: shop.morning_close,
         evening_open: shop.evening_open,
         evening_close: shop.evening_close,
-        is_overloaded: Boolean(Number(shop.is_overloaded)),
-        overload_minutes: Number(shop.overload_minutes || 35),
-        is_paused: Boolean(Number(shop.is_paused)),
-        pause_message: shop.pause_message,
+        ...formatShopStatus(shop),
         cod_max_amount: Number(shop.cod_max_amount || 150000),
         default_ship_fee: Number(shop.default_ship_fee || 15000),
         free_ship_zones_note: shop.free_ship_zones_note,
@@ -608,6 +631,13 @@ async function handleApi(req, res, urlObj) {
       toppings: toppings.map((t) => ({ ...t, id: Number(t.id), price: Number(t.price), is_available: Boolean(Number(t.is_available)) })),
       shiftStatus: computeShiftStatus(shop),
     });
+  }
+
+  if (method === 'GET' && pathname === '/api/public/bot-greeting') {
+    const shop = await getShopBySlug(urlObj.searchParams.get('shop'));
+    if (!shop) return sendJson(res, 404, { error: 'Không tìm thấy quán' });
+    const orderUrl = buildMessengerOrderUrl(getRequestBaseUrl(req), shop.slug, urlObj.searchParams.get('psid'));
+    return sendJson(res, 200, buildShopStatusGreeting(shop, orderUrl));
   }
 
   if (method === 'GET' && pathname === '/api/public/trust') {
@@ -660,6 +690,11 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const shop = await getShopBySlug(body.shopSlug || 'quan-nha-meo');
     if (!shop) return sendJson(res, 404, { error: 'Không tìm thấy quán' });
+    if (Number(shop.is_closed_temp)) {
+      return sendJson(res, 400, {
+        error: 'Quán hiện đang nghỉ bán tạm thời' + (shop.close_reason ? ': ' + shop.close_reason : '.'),
+      });
+    }
     if (Number(shop.is_paused)) {
       return sendJson(res, 400, { error: shop.pause_message || 'Quán đang tạm ngưng nhận đơn.' });
     }
@@ -958,11 +993,12 @@ async function handleApi(req, res, urlObj) {
       let payload = {};
       try { payload = JSON.parse(rawBuf.toString('utf8') || '{}'); } catch {}
       console.log('[Messenger] Webhook received, entries:', Array.isArray(payload.entry) ? payload.entry.length : 0);
-      const proto = isHttpsRequest(req) ? 'https' : 'http';
-      const baseUrl = `${proto}://${req.headers.host || 'quan-nha-meo.onrender.com'}`;
+      const baseUrl = getRequestBaseUrl(req);
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('EVENT_RECEIVED');
-      handleIncomingMessengerWebhook(payload, baseUrl).catch(() => {});
+      getShopBySlug(urlObj.searchParams.get('shop'))
+        .then((shop) => handleIncomingMessengerWebhook(payload, baseUrl, shop))
+        .catch((err) => console.error('[Messenger] Webhook processing error:', err.message));
       return;
     }
   }
@@ -1308,15 +1344,10 @@ async function handleApi(req, res, urlObj) {
         `SELECT * FROM orders WHERE shop_id = ? AND order_status = 'pending_payment' ORDER BY created_at ASC, id ASC LIMIT 50`,
         [user.shop_id]
       );
-      const shop = await queryOne('SELECT is_overloaded, overload_minutes, is_paused, pause_message FROM shops WHERE id = ?', [user.shop_id]);
+      const shop = await queryOne('SELECT * FROM shops WHERE id = ?', [user.shop_id]);
       return sendJson(res, 200, {
         orders: rows.map(formatOrder),
-        shopStatus: {
-          is_overloaded: Boolean(Number(shop?.is_overloaded)),
-          overload_minutes: Number(shop?.overload_minutes || 35),
-          is_paused: Boolean(Number(shop?.is_paused)),
-          pause_message: shop?.pause_message || '',
-        },
+        shopStatus: formatShopStatus(shop),
       });
     }
 
@@ -1366,6 +1397,11 @@ async function handleApi(req, res, urlObj) {
       return sendJson(res, 200, { ok: true, order: updated });
     }
 
+    if (method === 'GET' && pathname === '/api/staff/shop-status') {
+      const shop = await queryOne('SELECT * FROM shops WHERE id = ?', [user.shop_id]);
+      return sendJson(res, 200, { shopStatus: formatShopStatus(shop) });
+    }
+
     if (method === 'PATCH' && pathname === '/api/staff/shop-status') {
       const body = await readJsonBody(req);
       const sets = [];
@@ -1374,21 +1410,23 @@ async function handleApi(req, res, urlObj) {
       if (body.overload_minutes !== undefined) { sets.push('overload_minutes = ?'); params.push(Math.max(0, Number(body.overload_minutes) || 0)); }
       if (body.is_paused !== undefined) { sets.push('is_paused = ?'); params.push(body.is_paused ? 1 : 0); }
       if (body.pause_message !== undefined) { sets.push('pause_message = ?'); params.push(String(body.pause_message || '').slice(0, 200)); }
+      if (body.is_closed_temp !== undefined) {
+        sets.push('is_closed_temp = ?');
+        params.push(Number(body.is_closed_temp) ? 1 : 0);
+      }
+      if (body.close_reason !== undefined) {
+        sets.push('close_reason = ?');
+        params.push(String(body.close_reason ?? '').trim().slice(0, 200));
+      }
       if (sets.length > 0) {
         params.push(user.shop_id);
         await execute(`UPDATE shops SET ${sets.join(', ')} WHERE id = ?`, params);
         await writeAudit(user.shop_id, user, 'staff_shop_status', 'shop', user.shop_id, JSON.stringify(body).slice(0, 180));
       }
       const shop = await queryOne('SELECT * FROM shops WHERE id = ?', [user.shop_id]);
-      emitShopEvent(user.shop_id, 'shop_updated', { shop });
-      return sendJson(res, 200, {
-        shopStatus: {
-          is_overloaded: Boolean(Number(shop.is_overloaded)),
-          overload_minutes: Number(shop.overload_minutes || 35),
-          is_paused: Boolean(Number(shop.is_paused)),
-          pause_message: shop.pause_message || '',
-        },
-      });
+      const shopStatus = formatShopStatus(shop);
+      emitShopEvent(user.shop_id, 'shop_updated', { shop: shopStatus });
+      return sendJson(res, 200, { shopStatus });
     }
   }
 
@@ -1468,11 +1506,7 @@ async function handleApi(req, res, urlObj) {
           order_count: Number(r.order_count),
           cash_holding: Number(r.cash_holding),
         })),
-        shop: {
-          ...shop,
-          is_overloaded: Boolean(Number(shop.is_overloaded)),
-          is_paused: Boolean(Number(shop.is_paused)),
-        },
+        shop: { ...shop, ...formatShopStatus(shop) },
         recentAuditLogs,
         recentSepayTransactions,
       });
@@ -1499,6 +1533,7 @@ async function handleApi(req, res, urlObj) {
         'name', 'tagline', 'address', 'phone',
         'morning_open', 'morning_close', 'evening_open', 'evening_close',
         'is_overloaded', 'overload_minutes', 'is_paused', 'pause_message',
+        'is_closed_temp', 'close_reason',
         'bank_id', 'bank_account', 'bank_owner', 'sepay_api_key', 'sepay_prefix',
         'cod_max_amount', 'default_ship_fee', 'free_ship_zones_note',
       ];
@@ -1509,6 +1544,10 @@ async function handleApi(req, res, urlObj) {
           sets.push(`${f} = ?`);
           if (f === 'is_overloaded' || f === 'is_paused') {
             params.push(body[f] ? 1 : 0);
+          } else if (f === 'is_closed_temp') {
+            params.push(Number(body[f]) ? 1 : 0);
+          } else if (f === 'close_reason') {
+            params.push(String(body[f] ?? '').trim().slice(0, 200));
           } else if (f === 'overload_minutes' || f === 'cod_max_amount' || f === 'default_ship_fee') {
             params.push(Number(body[f]) || 0);
           } else {
@@ -1522,10 +1561,9 @@ async function handleApi(req, res, urlObj) {
         await writeAudit(user.shop_id, user, 'update_shop_settings', 'shop', user.shop_id, JSON.stringify(body).slice(0, 200));
       }
       const shop = await queryOne('SELECT * FROM shops WHERE id = ?', [user.shop_id]);
-      emitShopEvent(user.shop_id, 'shop_updated', { shop });
-      return sendJson(res, 200, {
-        shop: { ...shop, is_overloaded: Boolean(Number(shop.is_overloaded)), is_paused: Boolean(Number(shop.is_paused)) },
-      });
+      const shopStatus = formatShopStatus(shop);
+      emitShopEvent(user.shop_id, 'shop_updated', { shop: shopStatus });
+      return sendJson(res, 200, { shop: { ...shop, ...shopStatus } });
     }
 
     const adminOrderAction = pathname.match(/^\/api\/admin\/orders\/(\d+)\/(confirm-payment|cancel|mark-refunded)$/);

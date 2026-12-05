@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/theme.css?v=10" />
+  <link rel="stylesheet" href="/css/theme.css?v=15" />
   <style>
     :root {
       --sb-width: 252px;
@@ -252,6 +252,7 @@
     .topbar-status { --status-ink: #23653d; --status-fill: #edf7ef; --status-border: #d5eada; }
     .topbar-status[data-status="busy"] { --status-ink: #89500e; --status-fill: #fff4df; --status-border: #efddba; }
     .topbar-status[data-status="paused"] { --status-ink: #a7262d; --status-fill: #fcebed; --status-border: #f3d2d2; }
+    .topbar-status[data-status="closed"] { --status-ink: #861b24; --status-fill: #fce0e3; --status-border: #efb5ba; }
     .topbar-status[data-status="loading"] { --status-ink: #71655d; --status-fill: var(--surface-2); --status-border: var(--border); }
     .topbar-status, .topbar-status:hover:not(:disabled) {
       color: var(--status-ink);
@@ -259,7 +260,10 @@
       border-color: var(--status-border);
     }
     .shop-status-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: currentColor; }
-    html[data-device="desktop"] .topbar-status:is([data-status="busy"], [data-status="paused"]) .shop-status-dot { display: none; }
+    html[data-device="desktop"] .topbar-status:is([data-status="busy"], [data-status="paused"], [data-status="closed"]) .shop-status-dot { display: none; }
+    html[data-device="mobile"] .topbar-actions .topbar-status { width: auto; max-width: 86px; padding-inline: 7px; gap: 5px; }
+    html[data-device="mobile"] .topbar-actions .topbar-status .topbar-label { display: block; font-size: 11px; line-height: 1.15; white-space: normal; }
+    html[data-device="mobile"] .topbar-status:is([data-status="busy"], [data-status="paused"], [data-status="closed"]) .shop-status-dot { display: none; }
     .topbar-bell[aria-pressed="true"] svg { color: var(--primary-dark); }
     .topbar-bell[aria-pressed="true"] .bell-slash { display: none; }
     .topbar-account { padding: 3px 7px 3px 4px; }
@@ -328,6 +332,8 @@
     #portalLogoutBtn { color: var(--danger); }
     .shop-control-card { padding: 12px; border: 1px solid var(--border); border-radius: 12px; }
     .shop-control-card + .shop-control-card { margin-top: 10px; }
+    #closedTempForm { border-color: #efb5ba; background: #fff7f7; }
+    #closedTempForm .shop-control-actions { display: grid; justify-items: start; }
     .shop-control-card h3 { margin: 0 0 3px; font-size: 15px; }
     .shop-control-card p { margin: 0 0 12px; }
     .shop-control-card label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
@@ -552,7 +558,7 @@
   </style>
   <link rel="stylesheet" href="/css/mobile.css?v=6" />
   <script type="module" src="/js/device.js?v=6"></script>
-  <script type="module" src="/js/staff.js?v=22"></script>
+  <script type="module" src="/js/staff.js?v=23"></script>
 </head>
 <body class="staff-portal">
   <!-- Unified Login Screen -->
@@ -639,7 +645,7 @@
         <span id="portalConnection" class="conn-dot" data-sync="polling" role="status"><span>Đang kết nối</span></span>
       </div>
       <div class="topbar-actions">
-        <button id="shopStatusBtn" class="topbar-control topbar-status" type="button" data-status="loading" aria-haspopup="dialog" aria-controls="shopControlModal" aria-label="Quá tải / Tạm nghỉ" disabled>
+        <button id="shopStatusBtn" class="topbar-control topbar-status" type="button" data-status="loading" aria-haspopup="dialog" aria-controls="shopControlModal" aria-label="Trạng thái quán" disabled>
           <span class="shop-status-dot" aria-hidden="true"></span><span class="topbar-label">Đang tải</span>
         </button>
         <button id="soundToggle" class="topbar-control topbar-bell" type="button" aria-label="Thông báo" aria-pressed="true" title="Bật/Tắt thông báo">
@@ -685,9 +691,17 @@
 
     <dialog id="shopControlModal" class="portal-dialog" aria-labelledby="shopControlTitle">
       <div class="modal-head">
-        <h2 id="shopControlTitle">Quá tải / Tạm nghỉ</h2>
+        <h2 id="shopControlTitle">Trạng thái quán</h2>
         <button class="portal-close" type="button" data-close-dialog aria-label="Đóng trạng thái quán">×</button>
       </div>
+      <form id="closedTempForm" class="shop-control-card">
+        <h3>🔴 Nghỉ bán tạm thời</h3>
+        <label for="closeReason">Lý do nghỉ bán</label>
+        <div class="shop-control-actions">
+          <input id="closeReason" class="input" maxlength="200" placeholder="Ví dụ: Quán nghỉ chiều nay, mở lại 09:30 ngày mai" />
+          <button id="toggleClosedTemp" class="btn btn-danger" type="submit">Nghỉ bán tạm thời</button>
+        </div>
+      </form>
       <form id="overloadForm" class="shop-control-card">
         <h3>🔥 Quá tải</h3>
         <p class="muted text-xs">Báo khách thời gian chờ dự kiến khi bếp đông.</p>
