@@ -197,17 +197,24 @@ html[data-device="mobile"] .staff-portal .toast:not(:last-child) { display: none
 }
 
 /* Customer storefront */
-html[data-device="mobile"] .storefront { --store-gutter: clamp(12px, 3.6vw, 21px); --store-card-radius: 14px; }
+html[data-device="mobile"] .storefront {
+  --store-gutter: clamp(12px, 3.6vw, 21px);
+  --store-card-radius: 14px;
+  --store-dock-bottom: calc(12px + env(safe-area-inset-bottom));
+  --store-dock-gap: 10px;
+}
 html[data-device="mobile"] .storefront .container { max-width: 680px; }
 html[data-device="mobile"] .storefront .store-controls {
   top: env(safe-area-inset-top);
+  scroll-margin-top: env(safe-area-inset-top);
   background: #fffbf6f5;
   box-shadow: 0 4px 14px #4926110b;
 }
-html[data-device="mobile"] .storefront .store-category-row { gap: 6px; padding-block: 6px; }
+html[data-device="mobile"] .storefront .store-category-row { padding-block: 6px; }
 html[data-device="mobile"] .storefront .store-category-tabs { gap: 6px; scroll-padding-inline: 4px; }
 html[data-device="mobile"] .storefront .store-category-tabs .tab-btn { min-height: 40px; padding-right: 8px; font-size: 12px; }
-html[data-device="mobile"] .storefront .store-filter-search { width: 44px; height: 44px; }
+html[data-device="mobile"] .storefront .store-search-row .input { font-size: 16px; }
+html[data-device="mobile"] .storefront .store-search-row .store-icon-btn { width: 44px; height: 44px; }
 html[data-device="mobile"] .storefront .menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(8px, 2.6vw, 14px); }
 html[data-device="mobile"] .storefront .store-carousel { grid-auto-columns: calc((100% - 10px) / 2.05); gap: 10px; }
 html[data-device="mobile"] .storefront .menu-card-info { padding: 9px clamp(7px, 2vw, 12px) 10px; gap: 4px; }

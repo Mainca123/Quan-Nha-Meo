@@ -24,8 +24,7 @@ const menuContainer = document.getElementById('menuContainer');
 const menuControls = document.getElementById('menuControls');
 const categoryTabs = document.getElementById('categoryTabs');
 const searchInput = document.getElementById('searchInput');
-const searchRow = document.getElementById('searchRow');
-const searchTriggers = document.querySelectorAll('[data-open-search]');
+const clearSearchButton = document.getElementById('btnClearSearch');
 let dialogOpener = null;
 
 const state = {
@@ -1063,18 +1062,16 @@ function setPressed(button, pressed) {
   button.setAttribute('aria-pressed', String(pressed));
 }
 
-function setSearchOpen(open) {
-  searchRow.classList.toggle('hidden', !open);
-  searchTriggers.forEach((button) => button.setAttribute('aria-expanded', String(open)));
-  if (open) {
-    menuControls.scrollIntoView({ block: 'start' });
-    searchInput.focus({ preventScroll: true });
-  } else {
-    state.search = '';
-    searchInput.value = '';
-    renderMenu();
-    document.querySelector('.store-filter-search').focus({ preventScroll: true });
-  }
+function updateSearch() {
+  state.search = searchInput.value;
+  clearSearchButton.classList.toggle('hidden', !state.search);
+  renderMenu();
+}
+
+function clearSearch() {
+  searchInput.value = '';
+  searchInput.focus({ preventScroll: true });
+  updateSearch();
 }
 
 document.addEventListener('error', (e) => {
@@ -1099,16 +1096,21 @@ categoryTabs.addEventListener('click', (e) => {
   renderMenu();
 });
 
-searchTriggers.forEach((button) => button.addEventListener('click', () => setSearchOpen(true)));
-document.getElementById('btnCloseSearch').addEventListener('click', () => setSearchOpen(false));
-searchInput.addEventListener('input', (e) => {
-  state.search = e.target.value;
-  renderMenu();
+document.querySelectorAll('[data-open-search]').forEach((button) => {
+  button.addEventListener('click', () => {
+    menuControls.scrollIntoView({
+      block: 'start',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+    searchInput.focus({ preventScroll: true });
+  });
 });
+clearSearchButton.addEventListener('click', clearSearch);
+searchInput.addEventListener('input', updateSearch);
 searchInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && searchInput.value) {
     e.preventDefault();
-    setSearchOpen(false);
+    clearSearch();
   }
 });
 
