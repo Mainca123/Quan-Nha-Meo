@@ -119,7 +119,7 @@ export async function sendOrderStatusNotification(order, psid, shopName = 'Quán
       text = `🍜 Món của bạn đã nấu xong nóng hổi! Mời bạn ghé ${shopName} nhận đồ nhé.`;
       break;
     case 'delivering':
-      text = `🛵 Đơn hàng của bạn đã nấu xong và đang trên đường giao đến bạn!\n${isCod ? `💵 Tiền thu hộ (COD): ${totalText}` : `✅ Đã thanh toán chuyển khoản (${totalText}) — Không cần trả thêm.`}`;
+      text = `🛵 Đơn hàng của bạn đã nấu xong và đang trên đường giao đến bạn!\n${isCod ? `💵 Vui lòng chuẩn bị số tiền: ${totalText} khi nhận hàng nhé!` : `✅ Đã thanh toán chuyển khoản (${totalText}) — Không cần trả thêm.`}`;
       break;
     case 'completed':
       text = `🎉 Đơn hàng đã hoàn thành! Cảm ơn bạn đã ủng hộ ${shopName} ❤️`;
