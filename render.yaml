@@ -26,6 +26,10 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
+      - key: BOTCAKE_PAGE_ID
+        sync: false
+      - key: BOTCAKE_ACCESS_TOKEN
+        sync: false
       - key: FB_PAGE_ACCESS_TOKEN
         sync: false
       - key: FB_APP_SECRET

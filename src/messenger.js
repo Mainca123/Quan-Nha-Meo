@@ -7,12 +7,19 @@ function getPageAccessToken() {
   return String(process.env.FB_PAGE_ACCESS_TOKEN || '').trim();
 }
 
+function getBotcakeConfig() {
+  const token = String(process.env.BOTCAKE_ACCESS_TOKEN || '').trim();
+  const pageId = String(process.env.BOTCAKE_PAGE_ID || '').trim();
+  if (!token || !pageId) return null;
+  return { token, pageId };
+}
+
 export function getMessengerVerifyToken() {
   return String(process.env.FB_VERIFY_TOKEN || 'qnm_messenger_verify_2026').trim();
 }
 
 export function isMessengerConfigured() {
-  return Boolean(getPageAccessToken());
+  return Boolean(getBotcakeConfig() || getPageAccessToken());
 }
 
 export function verifyMessengerSignature(rawBuf, signatureHeader) {
@@ -53,6 +60,42 @@ async function callSendApi(payload) {
   }
 }
 
+async function callBotcakeSendText(psid, text, useTag = true) {
+  const cfg = getBotcakeConfig();
+  if (!cfg) return { ok: false, skipped: true };
+  const url = `https://botcake.io/api/public_api/v1/pages/${encodeURIComponent(cfg.pageId)}/subscribers/${encodeURIComponent(psid)}/send_content`;
+  const payload = {
+    data: {
+      version: 'v2',
+      content: {
+        messages: [{ type: 'text', text }],
+      },
+    },
+    messaging_type: useTag ? 'MESSAGE_TAG' : 'RESPONSE',
+    ...(useTag ? { tag: 'POST_PURCHASE_UPDATE' } : {}),
+  };
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'access-token': cfg.token,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.success === false) {
+      console.error('[Botcake] Send API error:', res.status, data?.message || data?.error_message || JSON.stringify(data).slice(0, 180));
+      return { ok: false, error: data?.message || `HTTP ${res.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error('[Botcake] Network error:', err?.message || err);
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}
+
 export async function sendOrderStatusNotification(order, psid, shopName = 'Quán Nhà Mèo') {
   const recipientId = String(psid || '').trim();
   if (!recipientId || !isMessengerConfigured() || !order) return;
@@ -89,7 +132,16 @@ export async function sendOrderStatusNotification(order, psid, shopName = 'Quán
       return;
   }
 
-  // Try official POST_PURCHASE_UPDATE tag first (works even outside 24h window); fallback to RESPONSE inside 24h
+  // Prefer Botcake Public API when configured (works for 100% of real customers without Meta Business Verification)
+  if (getBotcakeConfig()) {
+    const bcRes = await callBotcakeSendText(recipientId, text, true);
+    if (!bcRes.ok && !bcRes.skipped) {
+      await callBotcakeSendText(recipientId, text, false);
+    }
+    return;
+  }
+
+  // Fallback to direct Meta Graph API
   const res = await callSendApi({
     recipient: { id: recipientId },
     messaging_type: 'MESSAGE_TAG',
