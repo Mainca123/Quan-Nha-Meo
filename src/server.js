@@ -8,6 +8,13 @@ import { initDb, getDbType, getDbSchema, queryAll, queryOne, execute, insertRetu
 import { hashPassword, verifyPassword, signToken, verifyToken, isUsingWeakJwtSecret } from './auth.js';
 import { registerShopSse, registerOrderSse, emitShopEvent, emitOrderEvent } from './sse.js';
 import { saveMediaAsset, getActiveStorageDriver } from './media.js';
+import {
+  getMessengerVerifyToken,
+  isMessengerConfigured,
+  verifyMessengerSignature,
+  sendOrderStatusNotification,
+  handleIncomingMessengerWebhook,
+} from './messenger.js';
 import { seedIfEmpty } from './seed.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -461,6 +468,7 @@ async function handleApi(req, res, urlObj) {
       db: getDbType(),
       schema: getDbSchema(),
       storage: getActiveStorageDriver(),
+      messenger: isMessengerConfigured(),
       ramMB: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
       heapMB: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
       uptimeSec: Math.round(process.uptime()),
@@ -657,6 +665,7 @@ async function handleApi(req, res, urlObj) {
     const customerName = String(body.customerName || '').trim();
     const customerPhone = normalizePhone(body.customerPhone);
     const fbName = String(body.fbName || '').trim().slice(0, 100);
+    const incomingPsid = String(body.fbPsid || '').trim().replace(/[^0-9A-Za-z_-]/g, '').slice(0, 64);
     const source = ['web', 'fb', 'qr'].includes(body.source) ? body.source : 'web';
     const fulfillmentType = body.fulfillmentType === 'pickup' ? 'pickup' : 'delivery';
     const shippingZone = ['b8', 'b9_dhtn', 'other'].includes(body.shippingZone) ? body.shippingZone : 'b8';
@@ -750,19 +759,21 @@ async function handleApi(req, res, urlObj) {
 
     // Upsert customer record
     let customer = await queryOne('SELECT * FROM customers WHERE shop_id = ? AND phone = ?', [shop.id, customerPhone]);
+    const effectivePsid = incomingPsid || String(customer?.fb_psid || '').trim();
     let customerId;
     if (!customer) {
       customerId = await insertReturningId(
-        `INSERT INTO customers (shop_id, phone, name, fb_name, last_address) VALUES (?, ?, ?, ?, ?)`,
-        [shop.id, customerPhone, customerName, fbName, address]
+        `INSERT INTO customers (shop_id, phone, name, fb_name, fb_psid, last_address) VALUES (?, ?, ?, ?, ?, ?)`,
+        [shop.id, customerPhone, customerName, fbName, effectivePsid, address]
       );
     } else {
       customerId = Number(customer.id);
       await execute(
         `UPDATE customers SET name = ?, fb_name = CASE WHEN ? != '' THEN ? ELSE fb_name END,
+         fb_psid = CASE WHEN ? != '' THEN ? ELSE fb_psid END,
          last_address = CASE WHEN ? != '' THEN ? ELSE last_address END, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
-        [customerName, fbName, fbName, address, address, customerId]
+        [customerName, fbName, fbName, effectivePsid, effectivePsid, address, address, customerId]
       );
     }
 
@@ -774,11 +785,11 @@ async function handleApi(req, res, urlObj) {
 
     const orderId = await insertReturningId(
       `INSERT INTO orders (
-        shop_id, order_code, customer_id, customer_name, customer_phone, fb_name, source,
+        shop_id, order_code, customer_id, customer_name, customer_phone, fb_name, fb_psid, source,
         fulfillment_type, shipping_zone, address, pickup_time, note,
         items_json, subtotal, ship_fee, total_amount,
         payment_method, payment_status, order_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         shop.id,
         orderCode,
@@ -786,6 +797,7 @@ async function handleApi(req, res, urlObj) {
         customerName,
         customerPhone,
         fbName,
+        effectivePsid,
         source,
         fulfillmentType,
         shippingZone,
@@ -807,6 +819,9 @@ async function handleApi(req, res, urlObj) {
 
     // Notify admin (all orders) and kitchen (only if order_status === pending_confirm)
     emitShopEvent(shop.id, 'new_order', { order: created });
+    if (orderStatus === 'pending_confirm') {
+      sendOrderStatusNotification(created, effectivePsid, shop.name).catch(() => {});
+    }
 
     return sendJson(res, 201, {
       order: created,
@@ -914,7 +929,37 @@ async function handleApi(req, res, urlObj) {
       const updated = formatOrder(await queryOne('SELECT * FROM orders WHERE id = ?', [orderRow.id]));
       emitShopEvent(shop.id, 'order_updated', { order: updated });
       emitOrderEvent(code, 'order_updated', { order: updated });
+      sendOrderStatusNotification(updated, orderRow.fb_psid, shop.name).catch(() => {});
       return sendJson(res, 200, { order: updated });
+    }
+  }
+
+  // ==================== FACEBOOK MESSENGER BOT WEBHOOK ====================
+  if (pathname === '/api/webhooks/messenger') {
+    if (method === 'GET') {
+      const mode = urlObj.searchParams.get('hub.mode');
+      const token = urlObj.searchParams.get('hub.verify_token') || '';
+      const challenge = urlObj.searchParams.get('hub.challenge') || '';
+      if (mode === 'subscribe' && safeSecretEqual(token, getMessengerVerifyToken())) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end(challenge);
+      }
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Forbidden');
+    }
+    if (method === 'POST') {
+      const rawBuf = await readBinaryBody(req, 512 * 1024);
+      if (!verifyMessengerSignature(rawBuf, req.headers['x-hub-signature-256'])) {
+        return sendJson(res, 403, { error: 'Invalid Messenger signature' });
+      }
+      let payload = {};
+      try { payload = JSON.parse(rawBuf.toString('utf8') || '{}'); } catch {}
+      const proto = isHttpsRequest(req) ? 'https' : 'http';
+      const baseUrl = `${proto}://${req.headers.host || 'quan-nha-meo.onrender.com'}`;
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('EVENT_RECEIVED');
+      handleIncomingMessengerWebhook(payload, baseUrl).catch(() => {});
+      return;
     }
   }
 
@@ -1018,6 +1063,7 @@ async function handleApi(req, res, urlObj) {
         const updated = formatOrder(await queryOne('SELECT * FROM orders WHERE id = ?', [orderRow.id]));
         emitShopEvent(orderRow.shop_id, 'new_order', { order: updated });
         emitOrderEvent(orderRow.order_code, 'order_updated', { order: updated });
+        sendOrderStatusNotification(updated, orderRow.fb_psid, authedShop.name).catch(() => {});
       }
     }
 
@@ -1125,6 +1171,7 @@ async function handleApi(req, res, urlObj) {
       const updated = formatOrder(await queryOne('SELECT * FROM orders WHERE id = ?', [orderId]));
       emitShopEvent(user.shop_id, 'order_updated', { order: updated });
       emitOrderEvent(orderRow.order_code, 'order_updated', { order: updated });
+      sendOrderStatusNotification(updated, orderRow.fb_psid).catch(() => {});
       return sendJson(res, 200, { order: updated });
     }
 
@@ -1239,6 +1286,9 @@ async function handleApi(req, res, urlObj) {
       const updated = formatOrder(await queryOne('SELECT * FROM orders WHERE id = ?', [orderId]));
       emitShopEvent(user.shop_id, 'order_updated', { order: updated });
       emitOrderEvent(orderRow.order_code, 'order_updated', { order: updated });
+      if (action === 'complete' || action === 'boom') {
+        sendOrderStatusNotification(updated, orderRow.fb_psid).catch(() => {});
+      }
       return sendJson(res, 200, { order: updated });
     }
   }
@@ -1308,6 +1358,7 @@ async function handleApi(req, res, urlObj) {
       const updated = formatOrder(await queryOne('SELECT * FROM orders WHERE id = ?', [orderRow.id]));
       emitShopEvent(user.shop_id, 'new_order', { order: updated });
       emitOrderEvent(orderRow.order_code, 'order_updated', { order: updated });
+      sendOrderStatusNotification(updated, orderRow.fb_psid).catch(() => {});
       return sendJson(res, 200, { ok: true, order: updated });
     }
 
@@ -1490,6 +1541,7 @@ async function handleApi(req, res, urlObj) {
         const updated = formatOrder(await queryOne('SELECT * FROM orders WHERE id = ?', [orderId]));
         emitShopEvent(user.shop_id, 'new_order', { order: updated });
         emitOrderEvent(orderRow.order_code, 'order_updated', { order: updated });
+        sendOrderStatusNotification(updated, orderRow.fb_psid).catch(() => {});
         return sendJson(res, 200, { order: updated });
       }
 
@@ -1505,6 +1557,7 @@ async function handleApi(req, res, urlObj) {
         const updated = formatOrder(await queryOne('SELECT * FROM orders WHERE id = ?', [orderId]));
         emitShopEvent(user.shop_id, 'order_updated', { order: updated });
         emitOrderEvent(orderRow.order_code, 'order_updated', { order: updated });
+        sendOrderStatusNotification(updated, orderRow.fb_psid).catch(() => {});
         return sendJson(res, 200, { order: updated });
       }
 
@@ -1561,6 +1614,7 @@ async function handleApi(req, res, urlObj) {
       const updated = formatOrder(await queryOne('SELECT * FROM orders WHERE id = ?', [orderRow.id]));
       emitShopEvent(user.shop_id, 'new_order', { order: updated });
       emitOrderEvent(orderRow.order_code, 'order_updated', { order: updated });
+      sendOrderStatusNotification(updated, orderRow.fb_psid, shop.name).catch(() => {});
       return sendJson(res, 200, { success: true, order: updated, referenceCode: simRef });
     }
 

@@ -301,6 +301,8 @@ async function createSchema() {
   const migrations = [
     `ALTER TABLE shops ADD COLUMN sepay_api_key TEXT DEFAULT 'quannhameo-sepay-key'`,
     `ALTER TABLE shops ADD COLUMN sepay_prefix TEXT DEFAULT 'QNM'`,
+    `ALTER TABLE customers ADD COLUMN fb_psid TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN fb_psid TEXT DEFAULT ''`,
   ];
   for (const m of migrations) {
     try {

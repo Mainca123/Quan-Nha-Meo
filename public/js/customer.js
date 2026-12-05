@@ -14,8 +14,15 @@ import {
 
 const params = new URLSearchParams(window.location.search);
 const SHOP_SLUG = params.get('shop') || 'quan-nha-meo';
-const URL_SOURCE = params.get('src') || (params.get('fb_name') ? 'fb' : 'web');
+const URL_SOURCE = params.get('src') || (params.get('fb_name') || params.get('psid') ? 'fb' : 'web');
 const URL_FB_NAME = params.get('fb_name') || '';
+const URL_FB_PSID = (params.get('psid') || '').trim();
+if (URL_FB_PSID) {
+  try { localStorage.setItem('qnm_fb_psid', URL_FB_PSID); } catch {}
+}
+function getSavedFbPsid() {
+  try { return URL_FB_PSID || localStorage.getItem('qnm_fb_psid') || ''; } catch { return URL_FB_PSID || ''; }
+}
 const HERO_PNG = '/images/hero-banner.png';
 const DEFAULT_PHONE = '0985850612';
 const storefront = document.getElementById('storefrontContent');
@@ -764,6 +771,7 @@ async function placeOrder() {
         customerName,
         customerPhone,
         fbName,
+        fbPsid: getSavedFbPsid(),
         source: URL_SOURCE,
         fulfillmentType: state.fulfillmentType,
         shippingZone,
