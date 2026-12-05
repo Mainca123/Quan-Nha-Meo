@@ -419,6 +419,8 @@ function serveStaticFile(req, res, pathname) {
   let filePath;
   if (pathname === '/' || pathname === '/index.html') {
     filePath = path.join(PUBLIC_DIR, 'index.html');
+  } else if (pathname === '/privacy' || pathname === '/data-deletion') {
+    filePath = path.join(PUBLIC_DIR, 'privacy.html');
   } else if (
     ['/staff', '/login', '/quanly', '/admin', '/kitchen', '/bep', '/shipper', '/ship'].includes(pathname)
   ) {
