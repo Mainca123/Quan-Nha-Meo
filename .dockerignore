@@ -1,0 +1,9 @@
+node_modules
+data
+tests
+.git
+.env
+*.log
+API_CONTRACT.md
+README.md
+render.yaml

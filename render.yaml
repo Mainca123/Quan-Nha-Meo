@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: quan-nha-meo
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEPAY_API_KEY
+        generateValue: true
+      # Gắn DATABASE_URL của Neon.tech hoặc Supabase PostgreSQL (miễn phí vĩnh viễn)
+      # để lưu đơn hàng, thực đơn và ảnh WebP bền vững khi Render Free khởi động lại.
+      - key: DATABASE_URL
+        sync: false

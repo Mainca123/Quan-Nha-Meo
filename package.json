@@ -1,0 +1,19 @@
+{
+  "name": "quan-nha-meo-order",
+  "version": "1.0.0",
+  "description": "Ultra-lightweight F&B Takeaway & Delivery WebApp for Quán Nhà Mèo (Render 512MB RAM ready)",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node --max-old-space-size=256 src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/seed.js",
+    "test:e2e": "node tests/e2e.test.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}
