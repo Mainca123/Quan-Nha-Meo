@@ -169,9 +169,10 @@ const WORKSPACE_HTML = `
         </div>
         <div class="field" style="margin-bottom:6px">
           <label>Header xác thực SePay gửi về</label>
-          <div class="flex gap-2">
-            <input class="input" id="sepayAuthPreview" readonly />
+          <div class="flex gap-2" style="flex-wrap:wrap">
+            <input class="input" id="sepayAuthPreview" style="flex:1;min-width:180px" readonly />
             <button type="button" class="btn btn-outline btn-sm" id="btnCopySepayKey">📋 Copy Key</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnGenSepayKey">🎲 Tạo ngẫu nhiên</button>
           </div>
         </div>
       </div>
@@ -191,7 +192,13 @@ const WORKSPACE_HTML = `
           <div class="field"><label for="bankId">Mã ngân hàng SePay (VD: MB, VCB, TCB, BIDV)</label><input class="input" id="bankId" name="bank_id"></div>
           <div class="field"><label for="bankAccount">Số tài khoản nhận tiền (đã gắn SePay)</label><input class="input" id="bankAccount" name="bank_account" inputmode="numeric"></div>
           <div class="field"><label for="bankOwner">Tên chủ tài khoản</label><input class="input" id="bankOwner" name="bank_owner"></div>
-          <div class="field"><label for="sepayApiKey">SePay API Key (khớp với cài đặt trên SePay)</label><input class="input" id="sepayApiKey" name="sepay_api_key"></div>
+          <div class="field">
+            <label for="sepayApiKey">SePay API Key (khớp với cài đặt trên SePay)</label>
+            <div class="flex gap-2">
+              <input class="input" id="sepayApiKey" name="sepay_api_key">
+              <button type="button" class="btn btn-outline btn-sm" id="btnGenSepayKeyInline" title="Tạo khóa ngẫu nhiên an toàn">🎲 Ngẫu nhiên</button>
+            </div>
+          </div>
           <div class="field"><label for="sepayPrefix">Tiền tố mã đơn hàng (mặc định QNM)</label><input class="input" id="sepayPrefix" name="sepay_prefix" maxlength="6"></div>
           <div class="field"><label for="codMaxAmount">Giới hạn COD (đ)</label><input class="input" id="codMaxAmount" name="cod_max_amount" type="number" min="0"></div>
           <div class="field"><label for="defaultShipFee">Phí giao mặc định (đ)</label><input class="input" id="defaultShipFee" name="default_ship_fee" type="number" min="0"></div>
@@ -1314,6 +1321,36 @@ export async function mount(root, ctx) {
     finally { btn.disabled = false; }
   });
 
+  function generateStrongSepayKey() {
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    return 'qnm_' + [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function handleGenerateSepayKey(btn) {
+    const nextKey = generateStrongSepayKey();
+    const ok = await confirmAction({
+      title: 'Tạo SePay API Key ngẫu nhiên mới?',
+      message: 'Hệ thống sẽ tạo khóa bí mật ngẫu nhiên và lưu ngay. Bạn nhớ dán khóa mới này vào my.sepay.vn → Webhooks để tiếp tục tự động nhận tiền nhé!',
+      confirmText: 'Tạo & Lưu ngay',
+    });
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await apiFetch('/api/admin/shop', {
+        method: 'PATCH',
+        body: JSON.stringify({ sepay_api_key: nextKey }),
+      }, roleKey);
+      if (state.disposed) return;
+      $('#sepayApiKey').value = nextKey;
+      $('#sepayAuthPreview').value = `Apikey ${nextKey}`;
+      try { await navigator.clipboard.writeText(nextKey); } catch {}
+      showToast('Đã tạo & lưu SePay API Key mới (đã tự copy)!', 'success');
+      await refreshDashboard();
+    } catch (err) { handleError(err); }
+    finally { btn.disabled = false; }
+  }
+
   $('#btnCopySepayUrl').addEventListener('click', async () => {
     const val = $('#sepayWebhookUrl').value;
     try { await navigator.clipboard.writeText(val); showToast('Đã sao chép Webhook URL SePay!', 'success'); } catch { showToast(val); }
@@ -1321,6 +1358,11 @@ export async function mount(root, ctx) {
   $('#btnCopySepayKey').addEventListener('click', async () => {
     const val = $('#sepayApiKey').value || state.dashboard?.shop?.sepay_api_key || '';
     try { await navigator.clipboard.writeText(val); showToast('Đã sao chép SePay API Key!', 'success'); } catch { showToast(val); }
+  });
+  $('#btnGenSepayKey').addEventListener('click', (e) => handleGenerateSepayKey(e.currentTarget));
+  $('#btnGenSepayKeyInline').addEventListener('click', (e) => handleGenerateSepayKey(e.currentTarget));
+  $('#sepayApiKey').addEventListener('input', (e) => {
+    $('#sepayAuthPreview').value = `Apikey ${e.target.value.trim() || 'chua-dat-key'}`;
   });
   $('#btnSimulateSepay').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
