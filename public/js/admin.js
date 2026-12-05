@@ -189,7 +189,42 @@ const WORKSPACE_HTML = `
           <div class="field"><label for="morningClose">Ca sáng đóng</label><input class="input" id="morningClose" name="morning_close" type="time"></div>
           <div class="field"><label for="eveningOpen">Ca tối mở</label><input class="input" id="eveningOpen" name="evening_open" type="time"></div>
           <div class="field"><label for="eveningClose">Ca tối đóng</label><input class="input" id="eveningClose" name="evening_close" type="time"></div>
-          <div class="field"><label for="bankId">Mã ngân hàng SePay (VD: MB, VCB, TCB, BIDV)</label><input class="input" id="bankId" name="bank_id"></div>
+          <div class="field">
+            <label for="bankId">Ngân hàng nhận tiền (chuẩn SePay / VietQR)</label>
+            <select class="select" id="bankId" name="bank_id">
+              <option value="ICB">VietinBank (ICB)</option>
+              <option value="MB">MB Bank — Quân Đội (MB)</option>
+              <option value="VCB">Vietcombank (VCB)</option>
+              <option value="BIDV">BIDV — Đầu tư &amp; Phát triển (BIDV)</option>
+              <option value="VBA">Agribank (VBA)</option>
+              <option value="TCB">Techcombank (TCB)</option>
+              <option value="ACB">ACB — Á Châu (ACB)</option>
+              <option value="VPB">VPBank (VPB)</option>
+              <option value="TPB">TPBank (TPB)</option>
+              <option value="STB">Sacombank (STB)</option>
+              <option value="HDB">HDBank (HDB)</option>
+              <option value="VIB">VIB — Quốc Tế (VIB)</option>
+              <option value="MSB">MSB — Hàng Hải (MSB)</option>
+              <option value="OCB">OCB — Phương Đông (OCB)</option>
+              <option value="SHB">SHB — Sài Gòn - Hà Nội (SHB)</option>
+              <option value="LPB">LPBank — Lộc Phát (LPB)</option>
+              <option value="EIB">Eximbank (EIB)</option>
+              <option value="SEAB">SeABank (SEAB)</option>
+              <option value="NAB">Nam A Bank (NAB)</option>
+              <option value="KLB">KienlongBank (KLB)</option>
+              <option value="VCCB">BVBank — Bản Việt (VCCB)</option>
+              <option value="CAKE">CAKE by VPBank (CAKE)</option>
+              <option value="UBANK">Ubank by VPBank (UBANK)</option>
+              <option value="BAB">Bac A Bank (BAB)</option>
+              <option value="ABB">ABBank (ABB)</option>
+              <option value="VAB">VietABank (VAB)</option>
+              <option value="VIETBANK">VietBank (VIETBANK)</option>
+              <option value="NCB">NCB — Quốc Dân (NCB)</option>
+              <option value="PGB">PGBank (PGB)</option>
+              <option value="SHBVN">Shinhan Bank (SHBVN)</option>
+              <option value="WVN">Woori Bank (WVN)</option>
+            </select>
+          </div>
           <div class="field"><label for="bankAccount">Số tài khoản nhận tiền (đã gắn SePay)</label><input class="input" id="bankAccount" name="bank_account" inputmode="numeric"></div>
           <div class="field"><label for="bankOwner">Tên chủ tài khoản</label><input class="input" id="bankOwner" name="bank_owner"></div>
           <div class="field">
@@ -678,7 +713,20 @@ export async function mount(root, ctx) {
     };
     for (const [k, id] of Object.entries(map)) {
       const el = $('#' + id);
-      if (el) el.value = shop[k] ?? '';
+      if (!el) continue;
+      if (k === 'bank_id') {
+        const raw = String(shop[k] || 'MB').trim().toUpperCase();
+        const alias = { VIETTIN: 'ICB', VIETIN: 'ICB', VIETINBANK: 'ICB', AGRIBANK: 'VBA', MBBANK: 'MB', TECHCOMBANK: 'TCB', VIETCOMBANK: 'VCB', SACOMBANK: 'STB' }[raw] || raw;
+        if (![...el.options].some((o) => o.value === alias)) {
+          const opt = document.createElement('option');
+          opt.value = alias;
+          opt.textContent = alias;
+          el.appendChild(opt);
+        }
+        el.value = alias;
+      } else {
+        el.value = shop[k] ?? '';
+      }
     }
   }
 
