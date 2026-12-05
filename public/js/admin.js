@@ -1444,13 +1444,16 @@ export async function mount(root, ctx) {
   $('#settingsForm').addEventListener('change', markSettingsDirty);
   $('#settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const formEl = e.currentTarget;
+    const btn = formEl.querySelector('button[type="submit"]');
+    if (btn.disabled) return;
     const ok = await confirmAction({
       title: 'Lưu cài đặt quán & SePay?',
       message: 'Áp dụng các thông tin quán, giờ mở cửa và cấu hình SePay mới ngay lập tức?',
       confirmText: 'Lưu thay đổi',
     });
     if (!ok) return;
-    const form = new FormData(e.currentTarget);
+    const form = new FormData(formEl);
     const body = {};
     for (const key of [
       'name', 'tagline', 'address', 'phone', 'morning_open', 'morning_close',
@@ -1460,8 +1463,6 @@ export async function mount(root, ctx) {
     body.cod_max_amount = Math.max(0, Number(form.get('cod_max_amount')) || 0);
     body.default_ship_fee = Math.max(0, Number(form.get('default_ship_fee')) || 0);
     const revision = state.settingsRevision;
-    const btn = e.currentTarget.querySelector('button[type="submit"]');
-    if (btn.disabled) return;
     btn.disabled = true;
     try {
       await apiFetch('/api/admin/shop', { method: 'PATCH', body: JSON.stringify(body) }, roleKey);
