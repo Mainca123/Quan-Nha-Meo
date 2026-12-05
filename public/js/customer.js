@@ -962,17 +962,21 @@ function renderTrackedOrder(order, vietqrUrl, bankInfo) {
   const isTerminalFail = ['cancelled', 'boom'].includes(order.order_status);
 
   let qrHtml = '';
-  if (!isTerminalFail && order.payment_method === 'vietqr' && order.payment_status === 'waiting_transfer') {
+  if (!isTerminalFail && order.payment_method === 'vietqr' && order.payment_status === 'waiting_transfer' && order.order_status === 'pending_payment') {
+    const qrProxyUrl = `/api/public/orders/${encodeURIComponent(order.order_code)}/qr`;
+    const qrDownloadUrl = `${qrProxyUrl}?download=1`;
     qrHtml = `
       <div class="qr-box">
         <div class="fw-800" style="color:var(--primary);font-size:16px">Quét mã QR để thanh toán — Tự động xác nhận sau 2–5 giây</div>
-        <div class="text-xs muted mb-2">Số tiền: <strong>${formatVnd(order.total_amount)}</strong> • Mở app ngân hàng quét mã QR (không cần sửa nội dung)</div>
-        ${safeImageUrl(vietqrUrl) ? `<img src="${escapeHtml(vietqrUrl)}" alt="Mã VietQR thanh toán" />` : ''}
+        <div class="text-xs muted mb-2">Số tiền: <strong>${formatVnd(order.total_amount)}</strong> • Mở app ngân hàng quét mã QR (không sửa nội dung)</div>
+        <img src="${escapeHtml(qrProxyUrl)}" alt="Mã VietQR thanh toán dùng 1 lần" />
         <div class="text-xs mt-2">
           Ngân hàng: <strong>${escapeHtml(bankInfo?.bankId || '')}</strong> • STK: <strong>${escapeHtml(bankInfo?.bankAccount || '')}</strong> • Chủ TK: <strong>${escapeHtml(bankInfo?.bankOwner || '')}</strong>
         </div>
         <div class="text-xs mt-2" style="color:var(--success);font-weight:700">● Đang tự động chờ xác nhận thanh toán... Không cần chụp màn hình gửi quán!</div>
+        <div class="text-xs muted mt-1">🔒 Mỗi mã QR chỉ dùng 1 lần cho đơn này và tự hủy ngay khi thanh toán xong.</div>
         <div class="mt-2 flex gap-2" style="justify-content:center;flex-wrap:wrap">
+          <a class="btn btn-primary btn-sm" href="${escapeHtml(qrDownloadUrl)}" download="QR-ThanhToan-QuanNhaMeo.png">📥 Tải mã QR về máy</a>
           <button type="button" class="btn btn-outline btn-sm" data-copy="${escapeHtml(bankInfo?.bankAccount || '')}">📋 Copy STK</button>
           ${
             order.customer_marked_paid

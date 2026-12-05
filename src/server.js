@@ -306,7 +306,9 @@ function computeShiftStatus(shop) {
 function buildVietQrUrl(shop, amount, orderCode) {
   const bankId = encodeURIComponent(shop.bank_id || 'MB');
   const account = encodeURIComponent(shop.bank_account || '0985850612');
-  const des = encodeURIComponent(orderCode);
+  const cleanCode = String(orderCode || '').trim();
+  const transferText = /^SEVQR\b/i.test(cleanCode) ? cleanCode : `SEVQR ${cleanCode}`;
+  const des = encodeURIComponent(transferText);
   return `https://qr.sepay.vn/img?acc=${account}&bank=${bankId}&amount=${Math.round(amount)}&des=${des}&template=compact`;
 }
 
@@ -829,8 +831,8 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, { orders: rows });
   }
 
-  // Order detail / cancel / mark-transferred / SSE stream
-  const publicOrderMatch = pathname.match(/^\/api\/public\/orders\/([A-Za-z0-9_-]+)(\/(cancel|mark-transferred|stream))?$/);
+  // Order detail / cancel / mark-transferred / SSE stream / one-time QR download proxy
+  const publicOrderMatch = pathname.match(/^\/api\/public\/orders\/([A-Za-z0-9_-]+)(\/(cancel|mark-transferred|stream|qr))?$/);
   if (publicOrderMatch) {
     const code = publicOrderMatch[1];
     const action = publicOrderMatch[3] || '';
@@ -840,11 +842,42 @@ async function handleApi(req, res, urlObj) {
 
     if (method === 'GET' && !action) {
       const formatted = formatOrder(orderRow);
+      const isQrActive = formatted.payment_method === 'vietqr'
+        && formatted.payment_status === 'waiting_transfer'
+        && formatted.order_status === 'pending_payment';
       return sendJson(res, 200, {
         order: formatted,
-        vietqrUrl: formatted.payment_method === 'vietqr' ? buildVietQrUrl(shop, formatted.total_amount, formatted.order_code) : '',
+        vietqrUrl: isQrActive ? buildVietQrUrl(shop, formatted.total_amount, formatted.order_code) : '',
         bankInfo: getBankInfo(shop),
       });
+    }
+
+    if (method === 'GET' && action === 'qr') {
+      if (
+        orderRow.payment_method !== 'vietqr'
+        || orderRow.payment_status !== 'waiting_transfer'
+        || orderRow.order_status !== 'pending_payment'
+      ) {
+        res.writeHead(410, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end('Mã QR đã hết hiệu lực hoặc đơn đã thanh toán.');
+      }
+      const qrUrl = buildVietQrUrl(shop, orderRow.total_amount, orderRow.order_code);
+      const upstream = await fetch(qrUrl, { signal: AbortSignal.timeout(10000) });
+      if (!upstream.ok) {
+        return sendJson(res, 502, { error: 'Không tạo được ảnh mã QR. Vui lòng thử lại.' });
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      const isDownload = urlObj.searchParams.get('download') === '1';
+      const headers = {
+        'Content-Type': upstream.headers.get('content-type') || 'image/png',
+        'Content-Length': buf.length,
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      };
+      if (isDownload) {
+        headers['Content-Disposition'] = 'attachment; filename="QR-ThanhToan-QuanNhaMeo.png"';
+      }
+      res.writeHead(200, headers);
+      return res.end(buf);
     }
 
     if (method === 'GET' && action === 'stream') {
@@ -965,7 +998,10 @@ async function handleApi(req, res, urlObj) {
     if (orderRow) {
       if (orderRow.payment_status === 'paid') {
         txStatus = 'already_paid';
-        txNote = 'Đơn đã thanh toán trước đó';
+        txNote = 'Mã QR chỉ dùng 1 lần — đơn đã thanh toán trước đó';
+      } else if (['cancelled', 'boom', 'completed'].includes(orderRow.order_status)) {
+        txStatus = 'already_paid';
+        txNote = `Mã QR đã hết hiệu lực (đơn ở trạng thái ${orderRow.order_status}) — kiểm tra hoàn tiền`;
       } else if (amount < Number(orderRow.total_amount)) {
         txStatus = 'underpaid';
         txNote = `Chuyển thiếu tiền: nhận ${amount}đ / cần ${orderRow.total_amount}đ`;
