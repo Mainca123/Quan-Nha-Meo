@@ -156,7 +156,7 @@ export async function mount(root, ctx) {
   function connectRealtime() {
     const token = getAuthToken(roleKey);
     if (!token || state.disposed) return;
-    state.stream = new EventSource('/api/shipper/stream?token=' + encodeURIComponent(token));
+    state.stream = new EventSource('/api/shipper/stream');
     state.stream.addEventListener('open', () => ctx.setConnection?.(true, 'Đang trực tuyến'));
     state.stream.addEventListener('new_order', () => refreshOrders().catch(handleError));
     state.stream.addEventListener('order_updated', () => refreshOrders().catch(handleError));

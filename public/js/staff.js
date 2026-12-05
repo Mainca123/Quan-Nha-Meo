@@ -382,7 +382,7 @@ async function enterPortal(user) {
     }
   };
   try {
-    const mod = current.isAdmin ? await import('/js/admin.js?v=15') : await import('/js/staff-daily.js?v=11');
+    const mod = current.isAdmin ? await import('/js/admin.js?v=16') : await import('/js/staff-daily.js?v=12');
     if (signal.aborted) return;
     current.module = mod;
     await mod.mount(mountEl, {
@@ -441,6 +441,7 @@ loginForm.addEventListener('submit', async (event) => {
 });
 
 byId('portalLogoutBtn').addEventListener('click', () => {
+  fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
   clearAuthSession();
   showLogin();
   byId('portalUsername').focus();

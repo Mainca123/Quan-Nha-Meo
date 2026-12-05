@@ -884,9 +884,8 @@ export async function mount(root, ctx) {
   switchSec('orders');
 
   function connectRealtime() {
-    const token = getAuthToken(roleKey);
-    if (!token || state.disposed) return;
-    state.stream = new EventSource('/api/admin/stream?token=' + encodeURIComponent(token));
+    if (!getAuthToken(roleKey) || state.disposed) return;
+    state.stream = new EventSource('/api/admin/stream');
     state.stream.addEventListener('open', () => {
       ctx.setRealtime(true);
       autoRefresh();

@@ -378,9 +378,8 @@ export async function mount(root, ctx) {
   }
 
   function connectRealtime() {
-    const token = getAuthToken(roleKey);
-    if (!token || state.disposed) return;
-    state.stream = new EventSource(`/api/kitchen/stream?token=${encodeURIComponent(token)}`);
+    if (!getAuthToken(roleKey) || state.disposed) return;
+    state.stream = new EventSource('/api/kitchen/stream');
     state.stream.addEventListener('open', () => {
       ctx.setRealtime(true);
       refreshAll().catch(ctx.onBackgroundError);

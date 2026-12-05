@@ -18,6 +18,77 @@ const PAYMENT_WEBHOOK_SECRET = process.env.SEPAY_API_KEY || process.env.PAYMENT_
 const LOGIN_ATTEMPTS = new Map();
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILS = 10;
+const SESSION_COOKIE_NAME = 'qnm_session';
+
+function createRateLimiter({ windowMs, max }) {
+  const buckets = new Map();
+  return function check(key) {
+    const now = Date.now();
+    let entry = buckets.get(key);
+    if (!entry || now - entry.start > windowMs) {
+      entry = { count: 1, start: now };
+      buckets.set(key, entry);
+      if (buckets.size > 2000) {
+        for (const [k, v] of buckets) {
+          if (now - v.start > windowMs) buckets.delete(k);
+        }
+      }
+      return { blocked: false };
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      const retrySec = Math.max(1, Math.ceil((windowMs - (now - entry.start)) / 1000));
+      return { blocked: true, retrySec };
+    }
+    return { blocked: false };
+  };
+}
+
+const trustRateLimit = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 30 });
+const orderRateLimit = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 12 });
+
+function parseCookies(req) {
+  const header = String(req.headers.cookie || '');
+  const out = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try { out[k] = decodeURIComponent(v); } catch { out[k] = v; }
+  }
+  return out;
+}
+
+function isHttpsRequest(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return proto === 'https' || Boolean(req.socket?.encrypted);
+}
+
+function setSessionCookie(req, res, token) {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    'Max-Age=604800',
+  ];
+  if (isHttpsRequest(req)) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearSessionCookie(req, res) {
+  const parts = [
+    `${SESSION_COOKIE_NAME}=`,
+    'HttpOnly',
+    'SameSite=Lax',
+    'Path=/',
+    'Max-Age=0',
+  ];
+  if (isHttpsRequest(req)) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
 
 function getClientIp(req) {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -288,13 +359,13 @@ async function writeAudit(shopId, actor, action, targetType, targetId, detail = 
   );
 }
 
-async function authenticateRequest(req, urlObj, allowedRoles = null) {
+async function authenticateRequest(req, _urlObj, allowedRoles = null) {
   let token = '';
   const authHeader = req.headers.authorization || '';
   if (authHeader.startsWith('Bearer ')) {
     token = authHeader.slice(7).trim();
-  } else if (urlObj.searchParams.get('token')) {
-    token = urlObj.searchParams.get('token').trim();
+  } else {
+    token = parseCookies(req)[SESSION_COOKIE_NAME] || '';
   }
   const payload = verifyToken(token);
   if (!payload) return null;
@@ -419,6 +490,7 @@ async function handleApi(req, res, urlObj) {
     }
     clearLoginFailure(ip);
     const token = signToken({ uid: Number(user.id), shopId: Number(user.shop_id), role: user.role });
+    setSessionCookie(req, res, token);
     return sendJson(res, 200, {
       token,
       user: {
@@ -432,9 +504,18 @@ async function handleApi(req, res, urlObj) {
     });
   }
 
+  if (method === 'POST' && pathname === '/api/auth/logout') {
+    clearSessionCookie(req, res);
+    return sendJson(res, 200, { ok: true });
+  }
+
   if (method === 'GET' && pathname === '/api/auth/me') {
     const auth = await authenticateRequest(req, urlObj);
     if (!auth) return sendJson(res, 401, { error: 'Chưa đăng nhập' });
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ') && !parseCookies(req)[SESSION_COOKIE_NAME]) {
+      setSessionCookie(req, res, authHeader.slice(7).trim());
+    }
     return sendJson(res, 200, { user: auth });
   }
 
@@ -518,6 +599,10 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (method === 'GET' && pathname === '/api/public/trust') {
+    const rl = trustRateLimit(getClientIp(req));
+    if (rl.blocked) {
+      return sendJson(res, 429, { error: 'Bạn thao tác kiểm tra quá nhanh. Vui lòng thử lại sau ít phút.' });
+    }
     const shop = await getShopBySlug(urlObj.searchParams.get('shop'));
     if (!shop) return sendJson(res, 404, { error: 'Không tìm thấy quán' });
     const phone = urlObj.searchParams.get('phone') || '';
@@ -526,6 +611,10 @@ async function handleApi(req, res, urlObj) {
   }
 
   if (method === 'POST' && pathname === '/api/public/orders') {
+    const rl = orderRateLimit(getClientIp(req));
+    if (rl.blocked) {
+      return sendJson(res, 429, { error: 'Bạn đã gửi quá nhiều đơn trong thời gian ngắn. Vui lòng chờ vài phút rồi thử lại.' });
+    }
     const body = await readJsonBody(req);
     const shop = await getShopBySlug(body.shopSlug || 'quan-nha-meo');
     if (!shop) return sendJson(res, 404, { error: 'Không tìm thấy quán' });
