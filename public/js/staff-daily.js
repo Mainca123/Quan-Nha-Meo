@@ -14,6 +14,7 @@ import {
 } from '/js/common.js?v=11';
 
 const SIDEBAR_HTML = `
+  <div class="sb-group sb-group--primary">
   <div class="sb-group-label">Làm việc hàng ngày</div>
   <button type="button" class="sb-item active" data-sec="kitchen">
     <span class="sb-item-left">
@@ -37,6 +38,9 @@ const SIDEBAR_HTML = `
     <span class="badge badge-danger hidden">0</span>
   </button>
 
+  </div>
+
+  <div class="sb-group sb-group--system">
   <div class="sb-group-label">Trong ca</div>
   <button type="button" class="sb-item" data-sec="outofstock">
     <span class="sb-item-left">
@@ -45,6 +49,7 @@ const SIDEBAR_HTML = `
     </span>
     <span class="badge badge-muted hidden">0</span>
   </button>
+  </div>
 `;
 
 const WORKSPACE_HTML = `

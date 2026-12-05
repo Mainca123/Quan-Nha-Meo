@@ -15,6 +15,7 @@ import {
 } from '/js/common.js?v=11';
 
 const SIDEBAR_HTML = `
+  <div class="sb-group sb-group--primary">
   <div class="sb-group-label">Quản lý bán hàng</div>
   <button type="button" class="sb-item active" data-sec="orders">
     <span class="sb-item-left">
@@ -43,6 +44,9 @@ const SIDEBAR_HTML = `
     </span>
   </button>
 
+  </div>
+
+  <div class="sb-group sb-group--system">
   <div class="sb-group-label">Hệ thống &amp; Cài đặt</div>
   <button type="button" class="sb-item" data-sec="users">
     <span class="sb-item-left">
@@ -62,6 +66,7 @@ const SIDEBAR_HTML = `
       <span>Nhật ký thao tác</span>
     </span>
   </button>
+  </div>
 `;
 
 const WORKSPACE_HTML = `

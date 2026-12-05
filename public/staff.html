@@ -113,26 +113,57 @@
       padding: 12px 10px;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 12px;
+    }
+    .sb-group {
+      border-radius: 13px;
+      padding: 8px 6px 6px;
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .sb-group--primary {
+      background: #fffaf6;
+      border-color: #f3dfd0;
+    }
+    .sb-group--system {
+      background: #f5f7fa;
+      border-color: #e2e8f0;
     }
     .sb-group-label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
       font-size: 11px;
       font-weight: 800;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
       color: var(--text-muted);
-      padding: 10px 10px 4px;
+      padding: 2px 9px 7px;
+      margin-bottom: 2px;
+      border-bottom: 1px dashed rgba(0, 0, 0, 0.07);
     }
-    .sb-group-label:first-child { padding-top: 2px; }
+    .sb-group-label::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--primary);
+      flex: none;
+    }
+    .sb-group--primary .sb-group-label { color: #9a3412; border-bottom-color: #f3dfd0; }
+    .sb-group--system .sb-group-label { color: #334155; border-bottom-color: #dde3ec; }
+    .sb-group--system .sb-group-label::before { background: #475569; }
     .sb-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
       width: 100%;
-      padding: 10px 11px;
+      padding: 9px 10px;
       border: 0;
-      border-radius: 10px;
+      border-radius: 9px;
       background: transparent;
       color: #4b4039;
       font-size: 13.5px;
@@ -141,12 +172,19 @@
       text-align: left;
       transition: background 0.14s, color 0.14s;
     }
-    .sb-item:hover { background: var(--surface-2); color: var(--text); }
+    .sb-item:hover { background: rgba(255, 255, 255, 0.85); color: var(--text); }
     .sb-item.active {
       background: var(--primary-soft);
       color: var(--primary-dark);
       font-weight: 700;
+      box-shadow: 0 1px 2px rgba(199, 53, 29, 0.08);
     }
+    .sb-group--system .sb-item.active {
+      background: #e2e8f0;
+      color: #0f172a;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+    .sb-group--system .sb-item.active .sb-item-left svg { color: #0f172a; }
     .sb-item-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
     .sb-item-left svg { flex: none; opacity: 0.85; }
     .sb-item.active .sb-item-left svg { opacity: 1; color: var(--primary); }
@@ -514,7 +552,7 @@
   </style>
   <link rel="stylesheet" href="/css/mobile.css?v=6" />
   <script type="module" src="/js/device.js?v=6"></script>
-  <script type="module" src="/js/staff.js?v=21"></script>
+  <script type="module" src="/js/staff.js?v=22"></script>
 </head>
 <body class="staff-portal">
   <!-- Unified Login Screen -->
