@@ -610,6 +610,36 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, trust);
   }
 
+  if (method === 'GET' && pathname === '/api/public/orders-by-phone') {
+    const rl = trustRateLimit(getClientIp(req));
+    if (rl.blocked) {
+      return sendJson(res, 429, { error: 'Bạn tra cứu quá nhanh. Vui lòng thử lại sau ít phút.' });
+    }
+    const shop = await getShopBySlug(urlObj.searchParams.get('shop'));
+    if (!shop) return sendJson(res, 404, { error: 'Không tìm thấy quán' });
+    const phone = normalizePhone(urlObj.searchParams.get('phone') || '');
+    if (phone.length < 9) {
+      return sendJson(res, 400, { error: 'Vui lòng nhập số điện thoại hợp lệ (tối thiểu 9 số).' });
+    }
+    const rows = await queryAll(
+      `SELECT * FROM orders
+       WHERE shop_id = ? AND customer_phone = ?
+         AND order_status IN ('pending_payment', 'pending_confirm', 'cooking', 'ready', 'delivering')
+       ORDER BY id DESC
+       LIMIT 10`,
+      [shop.id, phone]
+    );
+    const bankInfo = getBankInfo(shop);
+    const orders = rows.map((row) => {
+      const order = formatOrder(row);
+      const vietqrUrl = order.payment_method === 'vietqr' && order.payment_status === 'waiting_transfer'
+        ? buildVietQrUrl(shop, order.total_amount, order.order_code)
+        : null;
+      return { order, vietqrUrl, bankInfo };
+    });
+    return sendJson(res, 200, { orders, bankInfo });
+  }
+
   if (method === 'POST' && pathname === '/api/public/orders') {
     const rl = orderRateLimit(getClientIp(req));
     if (rl.blocked) {

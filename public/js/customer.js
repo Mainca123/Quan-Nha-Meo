@@ -133,68 +133,34 @@ function saveProfile(profile) {
   }
 }
 
-function getRecentCodes() {
-  try {
-    const codes = JSON.parse(localStorage.getItem('qnm_recent_orders'));
-    return Array.isArray(codes) ? codes.filter((code) => typeof code === 'string' && code.trim()) : [];
-  } catch {
-    return [];
-  }
-}
-
-function pushRecentCode(code) {
-  const list = getRecentCodes().filter((c) => c !== code);
-  list.unshift(code);
-  try {
-    localStorage.setItem('qnm_recent_orders', JSON.stringify(list.slice(0, 8)));
-  } catch {
-    // The order remains available in the tracker after checkout.
-  }
-  renderRecentOrderCount();
-}
-
-function removeRecentCode(code) {
-  const list = getRecentCodes().filter((c) => c !== code);
-  try {
-    localStorage.setItem('qnm_recent_orders', JSON.stringify(list));
-  } catch {}
-  renderRecentOrderCount();
-  renderRecentOrderChips();
-}
-
 function isOrderFinished(order) {
   if (!order) return false;
   return ['completed', 'cancelled', 'boom'].includes(order.order_status);
 }
 
-async function pruneFinishedRecentOrders() {
-  const codes = getRecentCodes();
-  if (codes.length === 0) {
+async function syncActiveOrdersByPhone(phoneOverride = null) {
+  const rawPhone = phoneOverride !== null ? phoneOverride : (state.activeTrackPhone || getSavedProfile().phone || '');
+  const phone = getPhoneNumber(rawPhone);
+  if (phone.length < 9) {
+    state.activePhoneOrders = [];
     renderRecentOrderCount();
-    return;
+    renderRecentOrderChips();
+    return [];
   }
   try {
-    const res = await apiFetch(`/api/public/orders-status?codes=${encodeURIComponent(codes.join(','))}`);
-    const statusMap = new Map((res.orders || []).map((o) => [o.order_code, o]));
-    // Keep only orders that still exist and are NOT completed/cancelled/boom
-    const activeCodes = codes.filter((code) => {
-      const info = statusMap.get(code);
-      return info && !isOrderFinished(info);
-    });
-    if (activeCodes.length !== codes.length) {
-      try {
-        localStorage.setItem('qnm_recent_orders', JSON.stringify(activeCodes));
-      } catch {}
-    }
+    const res = await apiFetch(`/api/public/orders-by-phone?shop=${encodeURIComponent(SHOP_SLUG)}&phone=${encodeURIComponent(phone)}`);
+    state.activeTrackPhone = phone;
+    state.activePhoneOrders = Array.isArray(res.orders) ? res.orders.filter((x) => x?.order && !isOrderFinished(x.order)) : [];
   } catch {
     // Keep current list if offline
   }
   renderRecentOrderCount();
   renderRecentOrderChips();
+  return state.activePhoneOrders;
 }
 
 function renderRecentOrderCount() {
-  const count = getRecentCodes().length;
+  const count = (state.activePhoneOrders || []).length;
   const targets = [document.getElementById('recentOrderCount'), ...document.querySelectorAll('[data-order-count]')].filter(Boolean);
   for (const badge of targets) {
     badge.textContent = count;
@@ -278,8 +244,8 @@ function connectPublicRealtime() {
   const es = new EventSource(`/api/public/stream?shop=${encodeURIComponent(SHOP_SLUG)}`);
   es.addEventListener('menu_updated', () => loadShop(true).catch(() => {}));
   es.addEventListener('shop_updated', () => loadShop(true).catch(() => {}));
-  es.addEventListener('order_updated', () => pruneFinishedRecentOrders().catch(() => {}));
-  createAutoRefresher(() => Promise.all([loadShop(true), pruneFinishedRecentOrders()]), 20000);
+  es.addEventListener('order_updated', () => syncActiveOrdersByPhone().catch(() => {}));
+  createAutoRefresher(() => Promise.all([loadShop(true), syncActiveOrdersByPhone()]), 20000);
 }
 
 function renderHeader() {
@@ -820,11 +786,16 @@ async function placeOrder() {
     });
 
     saveProfile({ phone: customerPhone, name: customerName, fbName, address, shippingZone });
-    pushRecentCode(res.order.order_code);
+    state.activeTrackPhone = getPhoneNumber(customerPhone);
+    state.activePhoneOrders = [
+      { order: res.order, vietqrUrl: res.vietqrUrl, bankInfo: res.bankInfo },
+      ...(state.activePhoneOrders || []).filter((x) => x.order?.order_code !== res.order.order_code),
+    ];
+    renderRecentOrderCount();
     state.cart = state.cart.filter((item) => !submittedItems.includes(item));
     renderCartBar();
     closeModal('checkoutModal');
-    showToast(`Đặt đơn ${res.order.order_code} thành công!`, 'success');
+    showToast('Đặt đơn thành công!', 'success');
     openOrderTracker(res.order.order_code, res);
   } catch (err) {
     showToast(err.message, 'error');
@@ -858,9 +829,16 @@ async function openOrderTracker(code, preloaded = null) {
   state.activeTrackCode = code;
   renderRecentOrderChips();
   openModal('trackModal');
-  if (!code) return;
-  document.getElementById('trackCodeInput').value = code;
+  const phoneInput = document.getElementById('trackCodeInput');
+  if (phoneInput && !phoneInput.value.trim()) {
+    const savedPhone = state.activeTrackPhone || getSavedProfile().phone || '';
+    if (savedPhone) phoneInput.value = savedPhone;
+  }
   const content = document.getElementById('trackContent');
+  if (!code) {
+    content.innerHTML = '<p class="muted text-sm">Nhập số điện thoại đặt hàng để xem các đơn đang xử lý.</p>';
+    return;
+  }
   content.innerHTML = '<p class="muted text-sm">Đang tải đơn hàng…</p>';
 
   try {
@@ -868,7 +846,9 @@ async function openOrderTracker(code, preloaded = null) {
     if (request !== trackRequest) return;
     let lastPayStatus = data.order.payment_status;
     if (isOrderFinished(data.order)) {
-      removeRecentCode(data.order.order_code);
+      state.activePhoneOrders = (state.activePhoneOrders || []).filter((x) => x.order?.order_code !== data.order.order_code);
+      renderRecentOrderCount();
+      renderRecentOrderChips();
     }
     renderTrackedOrder(data.order, data.vietqrUrl, data.bankInfo);
 
@@ -879,8 +859,12 @@ async function openOrderTracker(code, preloaded = null) {
       }
       lastPayStatus = nextOrder.payment_status;
       if (isOrderFinished(nextOrder)) {
-        removeRecentCode(nextOrder.order_code);
+        state.activePhoneOrders = (state.activePhoneOrders || []).filter((x) => x.order?.order_code !== nextOrder.order_code);
+      } else {
+        state.activePhoneOrders = (state.activePhoneOrders || []).map((x) => (x.order?.order_code === nextOrder.order_code ? { ...x, order: nextOrder } : x));
       }
+      renderRecentOrderCount();
+      renderRecentOrderChips();
       renderTrackedOrder(nextOrder, data.vietqrUrl, data.bankInfo);
       if (lastPayStatus !== 'waiting_transfer' && trackPollTimer) {
         clearInterval(trackPollTimer);
@@ -912,15 +896,49 @@ async function openOrderTracker(code, preloaded = null) {
   }
 }
 
-function renderRecentOrderChips() {
-  const codes = getRecentCodes();
-  const wrap = document.getElementById('recentOrderChips');
-  if (codes.length === 0) {
-    wrap.innerHTML = '';
+async function lookupOrdersByPhone(rawPhone) {
+  const phone = getPhoneNumber(rawPhone);
+  const content = document.getElementById('trackContent');
+  if (phone.length < 9) {
+    content.innerHTML = '<div class="alert alert-warning">Vui lòng nhập đúng số điện thoại đặt hàng (tối thiểu 9 số).</div>';
     return;
   }
-  wrap.innerHTML = codes
-    .map((c) => `<button type="button" class="choice-chip ${state.activeTrackCode === c ? 'selected' : ''}" data-recent-code="${escapeHtml(c)}">🧾 ${escapeHtml(c)}</button>`)
+  const profile = getSavedProfile();
+  if (profile.phone !== phone) saveProfile({ ...profile, phone });
+  state.activeTrackPhone = phone;
+  document.getElementById('trackCodeInput').value = phone;
+  content.innerHTML = '<p class="muted text-sm">Đang kiểm tra đơn hàng theo số điện thoại…</p>';
+  try {
+    const res = await apiFetch(`/api/public/orders-by-phone?shop=${encodeURIComponent(SHOP_SLUG)}&phone=${encodeURIComponent(phone)}`);
+    state.activePhoneOrders = Array.isArray(res.orders) ? res.orders.filter((x) => x?.order && !isOrderFinished(x.order)) : [];
+    renderRecentOrderCount();
+    renderRecentOrderChips();
+    if (state.activePhoneOrders.length > 0) {
+      const first = state.activePhoneOrders[0];
+      await openOrderTracker(first.order.order_code, first);
+    } else {
+      closeTrackStream();
+      state.activeTrackCode = '';
+      content.innerHTML = `<div class="card" style="box-shadow:none"><p class="muted text-sm" style="margin:0">Hiện không có đơn hàng nào đang xử lý với SĐT <strong>${escapeHtml(phone)}</strong>.</p></div>`;
+    }
+  } catch (err) {
+    content.innerHTML = `<div class="alert alert-danger">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderRecentOrderChips() {
+  const list = state.activePhoneOrders || [];
+  const wrap = document.getElementById('recentOrderChips');
+  if (!wrap || list.length === 0) {
+    if (wrap) wrap.innerHTML = '';
+    return;
+  }
+  wrap.innerHTML = list
+    .map((entry, idx) => {
+      const o = entry.order;
+      const timeLabel = formatTime(o.created_at).split(' ')[0] || `#${idx + 1}`;
+      return `<button type="button" class="choice-chip ${state.activeTrackCode === o.order_code ? 'selected' : ''}" data-recent-code="${escapeHtml(o.order_code)}">🧾 Đơn ${escapeHtml(timeLabel)} · ${formatVnd(o.total_amount)}</button>`;
+    })
     .join('');
 }
 
@@ -948,16 +966,15 @@ function renderTrackedOrder(order, vietqrUrl, bankInfo) {
   if (!isTerminalFail && order.payment_method === 'vietqr' && order.payment_status === 'waiting_transfer') {
     qrHtml = `
       <div class="qr-box">
-        <div class="fw-800" style="color:var(--primary);font-size:16px">Quét mã QR SePay — Tự động xác nhận sau 2–5 giây</div>
-        <div class="text-xs muted mb-2">Số tiền: <strong>${formatVnd(order.total_amount)}</strong> • Nội dung CK bắt buộc: <strong>${escapeHtml(order.order_code)}</strong></div>
-        ${safeImageUrl(vietqrUrl) ? `<img src="${escapeHtml(vietqrUrl)}" alt="SePay VietQR ${escapeHtml(order.order_code)}" />` : ''}
+        <div class="fw-800" style="color:var(--primary);font-size:16px">Quét mã QR để thanh toán — Tự động xác nhận sau 2–5 giây</div>
+        <div class="text-xs muted mb-2">Số tiền: <strong>${formatVnd(order.total_amount)}</strong> • Mở app ngân hàng quét mã QR (không cần sửa nội dung)</div>
+        ${safeImageUrl(vietqrUrl) ? `<img src="${escapeHtml(vietqrUrl)}" alt="Mã VietQR thanh toán" />` : ''}
         <div class="text-xs mt-2">
           Ngân hàng: <strong>${escapeHtml(bankInfo?.bankId || '')}</strong> • STK: <strong>${escapeHtml(bankInfo?.bankAccount || '')}</strong> • Chủ TK: <strong>${escapeHtml(bankInfo?.bankOwner || '')}</strong>
         </div>
-        <div class="text-xs mt-2" style="color:var(--success);font-weight:700">● Đang tự động chờ tín hiệu từ SePay... Không cần chụp màn hình gửi quán!</div>
+        <div class="text-xs mt-2" style="color:var(--success);font-weight:700">● Đang tự động chờ xác nhận thanh toán... Không cần chụp màn hình gửi quán!</div>
         <div class="mt-2 flex gap-2" style="justify-content:center;flex-wrap:wrap">
           <button type="button" class="btn btn-outline btn-sm" data-copy="${escapeHtml(bankInfo?.bankAccount || '')}">📋 Copy STK</button>
-          <button type="button" class="btn btn-outline btn-sm" data-copy="${escapeHtml(order.order_code)}">📋 Copy nội dung CK</button>
           ${
             order.customer_marked_paid
               ? '<span class="badge badge-info">⏳ Đã báo quán — Đang đối soát...</span>'
@@ -974,7 +991,7 @@ function renderTrackedOrder(order, vietqrUrl, bankInfo) {
     <div class="card store-tracked-order" style="box-shadow:none">
       <div class="flex justify-between items-center gap-2 mb-2" style="flex-wrap:wrap">
         <div>
-          <div class="fw-800" style="font-size:17px">Mã đơn: ${escapeHtml(order.order_code)}</div>
+          <div class="fw-800" style="font-size:17px">Đơn hàng của bạn</div>
           <div class="text-xs muted">Đặt lúc: ${escapeHtml(formatTime(order.created_at))}</div>
         </div>
         <div class="flex gap-2" style="flex-wrap:wrap">
@@ -1237,10 +1254,19 @@ document.getElementById('optCod').addEventListener('click', () => {
 document.getElementById('btnPlaceOrder').addEventListener('click', placeOrder);
 
 function openActiveOrderModal() {
-  pruneFinishedRecentOrders().then(() => {
-    const recent = getRecentCodes();
-    openOrderTracker(recent[0] || '');
-  });
+  openModal('trackModal');
+  const savedPhone = getPhoneNumber(state.activeTrackPhone || getSavedProfile().phone || '');
+  const input = document.getElementById('trackCodeInput');
+  if (savedPhone.length >= 9) {
+    if (input) input.value = savedPhone;
+    lookupOrdersByPhone(savedPhone);
+  } else {
+    closeTrackStream();
+    state.activeTrackCode = '';
+    renderRecentOrderChips();
+    document.getElementById('trackContent').innerHTML = '<p class="muted text-sm">Nhập số điện thoại bạn đã đặt hàng để xem các đơn đang xử lý.</p>';
+    input?.focus();
+  }
 }
 
 document.getElementById('btnOpenTrack').addEventListener('click', openActiveOrderModal);
@@ -1250,13 +1276,15 @@ document.querySelectorAll('[data-open-track]').forEach((btn) => {
 
 document.getElementById('trackOrderForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  const code = document.getElementById('trackCodeInput').value.trim().toUpperCase();
-  if (code) openOrderTracker(code);
+  const phone = document.getElementById('trackCodeInput').value.trim();
+  lookupOrdersByPhone(phone);
 });
 
 document.getElementById('recentOrderChips').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-recent-code]');
-  if (btn) openOrderTracker(btn.dataset.recentCode);
+  if (!btn) return;
+  const matched = (state.activePhoneOrders || []).find((x) => x.order?.order_code === btn.dataset.recentCode);
+  openOrderTracker(btn.dataset.recentCode, matched || null);
 });
 
 document.getElementById('trackContent').addEventListener('click', async (e) => {
@@ -1285,7 +1313,7 @@ document.getElementById('trackContent').addEventListener('click', async (e) => {
   if (cancelBtn) {
     const ok = await confirmAction({
       title: 'Xác nhận hủy đơn',
-      message: `Bạn chắc chắn muốn hủy đơn ${cancelBtn.dataset.code}?`,
+      message: 'Bạn chắc chắn muốn hủy đơn hàng này?',
       confirmText: 'Hủy đơn',
       danger: true,
     });
@@ -1334,7 +1362,7 @@ document.addEventListener('keydown', (e) => {
 
 restoreCheckoutProfile();
 renderRecentOrderCount();
-pruneFinishedRecentOrders();
+syncActiveOrdersByPhone();
 loadShop()
   .then(() => connectPublicRealtime())
   .catch((err) => {

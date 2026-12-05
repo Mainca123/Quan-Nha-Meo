@@ -267,17 +267,17 @@
       </div>
       <div class="store-sheet-scroll store-sheet-body">
         <form class="store-track-form" id="trackOrderForm">
-          <input id="trackCodeInput" class="input" aria-label="Mã đơn hàng" placeholder="Ví dụ: QNM123456" />
+          <input id="trackCodeInput" class="input" type="tel" inputmode="tel" autocomplete="tel" aria-label="Số điện thoại đặt hàng" placeholder="Nhập SĐT đặt hàng (VD: 0981234567)" />
           <button type="submit" class="btn btn-primary" id="btnLookupOrder">Tra cứu</button>
         </form>
-        <div id="recentOrderChips" class="chip-grid store-recent-orders" aria-label="Đơn hàng gần đây"></div>
+        <div id="recentOrderChips" class="chip-grid store-recent-orders" aria-label="Đơn hàng đang xử lý"></div>
         <div id="trackContent" aria-live="polite">
-          <p class="muted text-sm">Nhập mã đơn để xem tiến độ.</p>
+          <p class="muted text-sm">Nhập số điện thoại bạn đã đặt hàng để xem các đơn đang xử lý.</p>
         </div>
       </div>
     </div>
   </div>
 
-  <script type="module" src="/js/customer.js?v=12"></script>
+  <script type="module" src="/js/customer.js?v=13"></script>
 </body>
 </html>
