@@ -1,17 +1,87 @@
+import './env.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { initDb, getDbType, queryAll, queryOne, execute, insertReturningId } from './db.js';
-import { hashPassword, verifyPassword, signToken, verifyToken } from './auth.js';
+import { initDb, getDbType, getDbSchema, queryAll, queryOne, execute, insertReturningId } from './db.js';
+import { hashPassword, verifyPassword, signToken, verifyToken, isUsingWeakJwtSecret } from './auth.js';
 import { registerShopSse, registerOrderSse, emitShopEvent, emitOrderEvent } from './sse.js';
+import { saveMediaAsset, getActiveStorageDriver } from './media.js';
 import { seedIfEmpty } from './seed.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const PORT = Number(process.env.PORT || 3000);
 const PAYMENT_WEBHOOK_SECRET = process.env.SEPAY_API_KEY || process.env.PAYMENT_WEBHOOK_SECRET || 'quannhameo-sepay-key';
+
+const LOGIN_ATTEMPTS = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILS = 10;
+
+function getClientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.socket?.remoteAddress || 'unknown';
+}
+
+function checkLoginRateLimit(ip) {
+  const now = Date.now();
+  const entry = LOGIN_ATTEMPTS.get(ip);
+  if (!entry || now - entry.firstAt > LOGIN_WINDOW_MS) {
+    LOGIN_ATTEMPTS.delete(ip);
+    return { blocked: false };
+  }
+  if (entry.fails >= LOGIN_MAX_FAILS) {
+    const retrySec = Math.max(1, Math.ceil((LOGIN_WINDOW_MS - (now - entry.firstAt)) / 1000));
+    return { blocked: true, retrySec };
+  }
+  return { blocked: false };
+}
+
+function recordLoginFailure(ip) {
+  const now = Date.now();
+  const entry = LOGIN_ATTEMPTS.get(ip);
+  if (!entry || now - entry.firstAt > LOGIN_WINDOW_MS) {
+    LOGIN_ATTEMPTS.set(ip, { fails: 1, firstAt: now });
+  } else {
+    entry.fails += 1;
+  }
+  if (LOGIN_ATTEMPTS.size > 2000) {
+    for (const [k, v] of LOGIN_ATTEMPTS) {
+      if (now - v.firstAt > LOGIN_WINDOW_MS) LOGIN_ATTEMPTS.delete(k);
+    }
+  }
+}
+
+function clearLoginFailure(ip) {
+  LOGIN_ATTEMPTS.delete(ip);
+}
+
+function safeSecretEqual(a, b) {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(String(a));
+  const bufB = Buffer.from(String(b));
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function applySecurityHeaders(req, res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  const origin = String(req.headers.origin || '').trim();
+  const allowed = String(process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (origin && allowed.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  }
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -316,6 +386,8 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, {
       ok: true,
       db: getDbType(),
+      schema: getDbSchema(),
+      storage: getActiveStorageDriver(),
       ramMB: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
       heapMB: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
       uptimeSec: Math.round(process.uptime()),
@@ -324,6 +396,11 @@ async function handleApi(req, res, urlObj) {
 
   // ==================== AUTH ====================
   if (method === 'POST' && pathname === '/api/auth/login') {
+    const ip = getClientIp(req);
+    const limit = checkLoginRateLimit(ip);
+    if (limit.blocked) {
+      return sendJson(res, 429, { error: `Thử đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ${Math.ceil(limit.retrySec / 60)} phút.` });
+    }
     const body = await readJsonBody(req);
     const shop = await getShopBySlug(body.shopSlug || 'quan-nha-meo');
     if (!shop) return sendJson(res, 404, { error: 'Không tìm thấy quán' });
@@ -334,11 +411,13 @@ async function handleApi(req, res, urlObj) {
       [shop.id, username]
     );
     if (!user || !verifyPassword(password, user.password_hash)) {
+      recordLoginFailure(ip);
       return sendJson(res, 401, { error: 'Sai tên đăng nhập hoặc mật khẩu' });
     }
     if (!Number(user.is_active)) {
       return sendJson(res, 403, { error: 'Tài khoản đã bị khóa' });
     }
+    clearLoginFailure(ip);
     const token = signToken({ uid: Number(user.id), shopId: Number(user.shop_id), role: user.role });
     return sendJson(res, 200, {
       token,
@@ -713,9 +792,9 @@ async function handleApi(req, res, urlObj) {
       ].filter(Boolean)
     );
 
-    // Also allow matching any shop's configured sepay_api_key in multi-tenant setups
+    // Also allow matching any shop's configured sepay_api_key in multi-tenant setups (constant-time)
     let authedShop = null;
-    if (incomingKey && validKeys.has(incomingKey)) {
+    if (incomingKey && [...validKeys].some((k) => safeSecretEqual(incomingKey, k))) {
       authedShop = defaultShop;
     } else if (incomingKey) {
       authedShop = await queryOne('SELECT * FROM shops WHERE sepay_api_key = ?', [incomingKey]);
@@ -1421,34 +1500,15 @@ async function handleApi(req, res, urlObj) {
       });
     }
 
-    // Media upload (Client-compressed WebP/JPEG/PNG -> SHA-256 deduplicated in DB)
+    // Media upload (Client-compressed WebP/JPEG/PNG -> Cloudinary if configured, else SHA-256 deduplicated in DB)
     if (method === 'POST' && pathname === '/api/admin/media') {
       const buf = await readBinaryBody(req, 614400);
       const detected = detectImageType(buf);
       if (!detected) {
         return sendJson(res, 400, { error: 'Chỉ hỗ trợ ảnh WebP, JPG hoặc PNG hợp lệ.' });
       }
-      const id = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20);
-      const url = `/media/${id}.${detected.ext}`;
-      const existing = await queryOne('SELECT id, mime_type, size_bytes FROM media_assets WHERE id = ?', [id]);
-      if (existing) {
-        return sendJson(res, 200, {
-          url,
-          size: Number(existing.size_bytes),
-          mimeType: existing.mime_type,
-          deduplicated: true,
-        });
-      }
-      await execute(
-        'INSERT INTO media_assets (id, shop_id, mime_type, size_bytes, data) VALUES (?, ?, ?, ?, ?)',
-        [id, user.shop_id, detected.mime, buf.length, buf]
-      );
-      return sendJson(res, 201, {
-        url,
-        size: buf.length,
-        mimeType: detected.mime,
-        deduplicated: false,
-      });
+      const saved = await saveMediaAsset(user.shop_id, buf, detected);
+      return sendJson(res, saved.deduplicated ? 200 : 201, saved);
     }
 
     if (method === 'POST' && pathname === '/api/admin/items') {
@@ -1566,6 +1626,11 @@ export async function startServer(port = PORT) {
 
   const server = http.createServer(async (req, res) => {
     try {
+      applySecurityHeaders(req, res);
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        return res.end();
+      }
       const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       if (urlObj.pathname.startsWith('/api/') || urlObj.pathname.startsWith('/media/') || urlObj.pathname === '/health') {
         await handleApi(req, res, urlObj);
@@ -1573,7 +1638,7 @@ export async function startServer(port = PORT) {
         serveStaticFile(req, res, urlObj.pathname);
       }
     } catch (err) {
-      console.error('[Server Error]', err);
+      console.error('[Server Error]', err?.message || err);
       if (!res.headersSent) {
         sendJson(res, 500, { error: err.message || 'Lỗi máy chủ nội bộ' });
       }
@@ -1582,7 +1647,10 @@ export async function startServer(port = PORT) {
 
   await new Promise((resolve) => server.listen(port, resolve));
   const mem = Math.round((process.memoryUsage().rss / 1024 / 1024) * 10) / 10;
-  console.log(`[Quán Nhà Mèo] Server running on http://localhost:${port} | DB: ${getDbType()} | RAM: ${mem} MB`);
+  if (process.env.NODE_ENV === 'production' && isUsingWeakJwtSecret()) {
+    console.warn('[SECURITY WARNING] JWT_SECRET đang dùng giá trị mặc định/yếu. Hãy đặt chuỗi bí mật ngẫu nhiên >= 32 ký tự!');
+  }
+  console.log(`[Quán Nhà Mèo] Server running on http://localhost:${port} | DB: ${getDbType()} (${getDbSchema()}) | Storage: ${getActiveStorageDriver()} | RAM: ${mem} MB`);
   return server;
 }
 

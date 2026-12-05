@@ -14,7 +14,15 @@ services:
         generateValue: true
       - key: SEPAY_API_KEY
         generateValue: true
-      # Gắn DATABASE_URL của Neon.tech hoặc Supabase PostgreSQL (miễn phí vĩnh viễn)
-      # để lưu đơn hàng, thực đơn và ảnh WebP bền vững khi Render Free khởi động lại.
+      - key: DB_SCHEMA
+        value: quannhameo
       - key: DATABASE_URL
+        sync: false
+      - key: STORAGE_DRIVER
+        value: cloudinary
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
         sync: false

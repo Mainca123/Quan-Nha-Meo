@@ -1,13 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import './env.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 
 let dbType = 'sqlite';
+let dbSchema = 'quannhameo';
 let sqliteDb = null;
 let pgPool = null;
+
+function sanitizeSchemaName(raw) {
+  const cleaned = String(raw || '').trim();
+  return /^[a-z_][a-z0-9_]{0,62}$/i.test(cleaned) ? cleaned : 'quannhameo';
+}
 
 function toPgSql(sql) {
   let idx = 0;
@@ -18,17 +25,38 @@ export function getDbType() {
   return dbType;
 }
 
+export function getDbSchema() {
+  return dbType === 'postgres' ? dbSchema : 'main';
+}
+
 export async function initDb() {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (databaseUrl) {
     const { Pool } = await import('pg');
-    const useSsl = !databaseUrl.includes('localhost') && !databaseUrl.includes('127.0.0.1');
+    const parsed = new URL(databaseUrl);
+    const urlSchema = parsed.searchParams.get('schema');
+    // Default to isolated 'quannhameo' schema so we never collide with other projects sharing the same Postgres DB
+    dbSchema = sanitizeSchemaName(process.env.DB_SCHEMA || (urlSchema && urlSchema !== 'quanlyduan' ? urlSchema : 'quannhameo'));
+    parsed.searchParams.delete('schema');
+    parsed.searchParams.delete('sslmode');
+    const useSsl = !parsed.hostname.includes('localhost') && !parsed.hostname.includes('127.0.0.1');
+    const bootstrapPool = new Pool({
+      connectionString: parsed.toString(),
+      max: 2,
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 10000,
+      ssl: useSsl ? { rejectUnauthorized: false } : false,
+    });
+    await bootstrapPool.query(`CREATE SCHEMA IF NOT EXISTS "${dbSchema}"`);
+    await bootstrapPool.end();
+
     pgPool = new Pool({
-      connectionString: databaseUrl,
+      connectionString: parsed.toString(),
       max: 5,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000,
       ssl: useSsl ? { rejectUnauthorized: false } : false,
+      options: `-c search_path=${dbSchema},public`,
     });
     await pgPool.query('SELECT 1');
     dbType = 'postgres';

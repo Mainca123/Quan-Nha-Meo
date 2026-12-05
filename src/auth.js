@@ -1,7 +1,17 @@
 import crypto from 'node:crypto';
+import './env.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'quannhameo-dev-secret-change-in-production';
+const DEFAULT_DEV_SECRET = 'quannhameo-dev-secret-change-in-production';
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+
+function getJwtSecret() {
+  return process.env.JWT_SECRET || DEFAULT_DEV_SECRET;
+}
+
+export function isUsingWeakJwtSecret() {
+  const s = getJwtSecret();
+  return !s || s === DEFAULT_DEV_SECRET || s.includes('dev_jwt_secret') || s.length < 24;
+}
 
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -31,7 +41,7 @@ export function signToken(payload) {
   const now = Math.floor(Date.now() / 1000);
   const body = base64UrlEncode(JSON.stringify({ ...payload, iat: now, exp: now + TOKEN_TTL_SECONDS }));
   const signature = crypto
-    .createHmac('sha256', JWT_SECRET)
+    .createHmac('sha256', getJwtSecret())
     .update(`${header}.${body}`)
     .digest('base64url');
   return `${header}.${body}.${signature}`;
@@ -43,7 +53,7 @@ export function verifyToken(token) {
   if (parts.length !== 3) return null;
   const [header, body, sig] = parts;
   const expected = crypto
-    .createHmac('sha256', JWT_SECRET)
+    .createHmac('sha256', getJwtSecret())
     .update(`${header}.${body}`)
     .digest('base64url');
   const sigBuf = Buffer.from(sig);

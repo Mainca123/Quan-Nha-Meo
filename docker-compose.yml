@@ -5,13 +5,12 @@ services:
     restart: unless-stopped
     ports:
       - "3000:3000"
+    env_file:
+      - path: .env
+        required: false
     environment:
       NODE_ENV: production
       PORT: 3000
-      JWT_SECRET: ${JWT_SECRET:-quannhameo-docker-secret-2026}
-      SEPAY_API_KEY: ${SEPAY_API_KEY:-quannhameo-sepay-key}
-      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-quannhameo-sepay-key}
-      DATABASE_URL: ${DATABASE_URL:-}
     volumes:
       - ./data:/app/data
     mem_limit: 256m
