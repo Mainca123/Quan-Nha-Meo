@@ -950,10 +950,12 @@ async function handleApi(req, res, urlObj) {
     if (method === 'POST') {
       const rawBuf = await readBinaryBody(req, 512 * 1024);
       if (!verifyMessengerSignature(rawBuf, req.headers['x-hub-signature-256'])) {
+        console.warn('[Messenger] Rejected webhook: invalid X-Hub-Signature-256 (check FB_APP_SECRET)');
         return sendJson(res, 403, { error: 'Invalid Messenger signature' });
       }
       let payload = {};
       try { payload = JSON.parse(rawBuf.toString('utf8') || '{}'); } catch {}
+      console.log('[Messenger] Webhook received, entries:', Array.isArray(payload.entry) ? payload.entry.length : 0);
       const proto = isHttpsRequest(req) ? 'https' : 'http';
       const baseUrl = `${proto}://${req.headers.host || 'quan-nha-meo.onrender.com'}`;
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });

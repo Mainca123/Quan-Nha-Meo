@@ -118,7 +118,7 @@ export async function handleIncomingMessengerWebhook(body, publicBaseUrl) {
       if (!ev?.message && !ev?.postback) continue;
 
       const orderUrl = `${baseUrl}/?src=fb&psid=${encodeURIComponent(senderId)}`;
-      await callSendApi({
+      const btnRes = await callSendApi({
         recipient: { id: senderId },
         messaging_type: 'RESPONSE',
         message: {
@@ -138,6 +138,15 @@ export async function handleIncomingMessengerWebhook(body, publicBaseUrl) {
           },
         },
       });
+      if (!btnRes.ok && !btnRes.skipped) {
+        await callSendApi({
+          recipient: { id: senderId },
+          messaging_type: 'RESPONSE',
+          message: {
+            text: `Chào bạn đến với Quán Nhà Mèo 🐱🍜\nĐặt món trực tiếp tại đây để nhận thông báo trạng thái đơn tự động:\n${orderUrl}`,
+          },
+        });
+      }
     }
   }
 }
