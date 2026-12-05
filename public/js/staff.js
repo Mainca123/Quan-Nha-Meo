@@ -382,7 +382,7 @@ async function enterPortal(user) {
     }
   };
   try {
-    const mod = current.isAdmin ? await import('/js/admin.js?v=18') : await import('/js/staff-daily.js?v=12');
+    const mod = current.isAdmin ? await import('/js/admin.js?v=19') : await import('/js/staff-daily.js?v=12');
     if (signal.aborted) return;
     current.module = mod;
     await mod.mount(mountEl, {

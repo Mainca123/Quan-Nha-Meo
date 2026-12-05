@@ -1385,9 +1385,16 @@ export async function mount(root, ctx) {
     if (!ok) return;
     btn.disabled = true;
     try {
+      const patch = { sepay_api_key: nextKey };
+      const bId = $('#bankId')?.value?.trim();
+      const bAcc = $('#bankAccount')?.value?.trim();
+      const bOwn = $('#bankOwner')?.value?.trim();
+      if (bId) patch.bank_id = bId;
+      if (bAcc) patch.bank_account = bAcc;
+      if (bOwn) patch.bank_owner = bOwn;
       await apiFetch('/api/admin/shop', {
         method: 'PATCH',
-        body: JSON.stringify({ sepay_api_key: nextKey }),
+        body: JSON.stringify(patch),
       }, roleKey);
       if (state.disposed) return;
       $('#sepayApiKey').value = nextKey;
@@ -1429,10 +1436,12 @@ export async function mount(root, ctx) {
     finally { btn.disabled = false; }
   });
 
-  $('#settingsForm').addEventListener('input', () => {
+  const markSettingsDirty = () => {
     state.settingsDirty = true;
     state.settingsRevision += 1;
-  });
+  };
+  $('#settingsForm').addEventListener('input', markSettingsDirty);
+  $('#settingsForm').addEventListener('change', markSettingsDirty);
   $('#settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const ok = await confirmAction({
