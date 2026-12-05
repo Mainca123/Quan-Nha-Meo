@@ -63,8 +63,9 @@ async function callSendApi(payload) {
 async function callBotcakeSendText(psid, text, useTag = true) {
   const cfg = getBotcakeConfig();
   if (!cfg) return { ok: false, skipped: true };
-  const url = `https://botcake.io/api/public_api/v1/pages/${encodeURIComponent(cfg.pageId)}/subscribers/${encodeURIComponent(psid)}/send_content`;
+  const url = `https://botcake.io/api/public_api/v1/pages/${encodeURIComponent(cfg.pageId)}/flows/send_content`;
   const payload = {
+    psid: String(psid),
     data: {
       version: 'v2',
       content: {
@@ -89,6 +90,7 @@ async function callBotcakeSendText(psid, text, useTag = true) {
       console.error('[Botcake] Send API error:', res.status, data?.message || data?.error_message || JSON.stringify(data).slice(0, 180));
       return { ok: false, error: data?.message || `HTTP ${res.status}` };
     }
+    console.log('[Botcake] Sent order update OK');
     return { ok: true };
   } catch (err) {
     console.error('[Botcake] Network error:', err?.message || err);
