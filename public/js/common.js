@@ -43,9 +43,9 @@ export const PAYMENT_STATUS_META = {
 };
 
 export const SHIPPING_ZONE_LABELS = {
-  b8: 'Khu B8 (Freeship)',
-  b9_dhtn: 'Đầu B9 / Cổng ĐH Thái Nguyên (Freeship)',
-  other: 'Khu vực khác',
+  b8: 'Nội thành / dưới 2km (Freeship)',
+  b9_dhtn: 'Khu vực lân cận 2–3km (Freeship)',
+  other: 'Khu vực xa hơn',
 };
 
 export function renderOrderStatusBadge(status) {

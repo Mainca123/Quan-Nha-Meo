@@ -12,7 +12,7 @@ import {
   renderPayBanner,
   SHIPPING_ZONE_LABELS,
   showToast,
-} from '/js/common.js?v=11';
+} from '/js/common.js?v=12';
 
 const SIDEBAR_HTML = `
   <div class="sb-group sb-group--primary">

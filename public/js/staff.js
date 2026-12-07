@@ -7,7 +7,7 @@ import {
   playTingTing,
   setAuthSession,
   showToast,
-} from '/js/common.js?v=11';
+} from '/js/common.js?v=12';
 import { onDeviceModeChange } from '/js/device.js?v=6';
 
 const ROLE_KEY = 'staff';
@@ -59,13 +59,23 @@ function setConnection() {
 window.addEventListener('online', setConnection);
 window.addEventListener('offline', setConnection);
 
+function getBrandName() {
+  return shopStatus?.name || 'Bếp Ngon Demo';
+}
+
 function setPageTitle(title) {
   byId('portalPageTitle').textContent = title;
-  document.title = `${title} · Quán Nhà Mèo`;
+  document.title = `${title} · ${getBrandName()}`;
 }
 
 function renderShopStatus(shop) {
   shopStatus = shop;
+  if (shop?.name) {
+    const sbTitle = byId('sidebarShopName');
+    if (sbTitle) sbTitle.textContent = shop.name;
+    const loginTitle = byId('loginShopName');
+    if (loginTitle) loginTitle.textContent = shop.name;
+  }
   let state = 'loading';
   if (shop?.is_closed_temp) state = 'closed';
   else if (shop?.is_paused) state = 'paused';
@@ -383,7 +393,7 @@ function showLogin(message = '') {
   loginScreen.classList.remove('hidden');
   appScreen.classList.add('hidden');
   loginError.textContent = message;
-  document.title = 'Đăng nhập nội bộ · Quán Nhà Mèo';
+  document.title = `Đăng nhập nội bộ · ${getBrandName()}`;
 }
 
 function handleSessionExpired() {
@@ -400,7 +410,7 @@ async function enterPortal(user) {
   appScreen.classList.remove('hidden');
   renderAccount(user, current.isAdmin);
   setConnection();
-  setPageTitle('Quán Nhà Mèo');
+  setPageTitle(getBrandName());
 
   if (location.pathname !== '/staff') history.replaceState(null, '', `/staff${location.search}`);
 
@@ -413,7 +423,7 @@ async function enterPortal(user) {
     }
   };
   try {
-    const mod = current.isAdmin ? await import('/js/admin.js?v=22') : await import('/js/staff-daily.js?v=14');
+    const mod = current.isAdmin ? await import('/js/admin.js?v=23') : await import('/js/staff-daily.js?v=15');
     if (signal.aborted) return;
     current.module = mod;
     await mod.mount(mountEl, {

@@ -10,7 +10,7 @@ import {
   renderOrderItemDetails,
   SHIPPING_ZONE_LABELS,
   showToast,
-} from './common.js?v=11';
+} from './common.js?v=12';
 
 const params = new URLSearchParams(window.location.search);
 const SHOP_SLUG = params.get('shop') || 'quan-nha-meo';
@@ -24,7 +24,7 @@ function getSavedFbPsid() {
   try { return URL_FB_PSID || localStorage.getItem('qnm_fb_psid') || ''; } catch { return URL_FB_PSID || ''; }
 }
 const HERO_PNG = '/images/hero-banner.png';
-const DEFAULT_PHONE = '0985850612';
+const DEFAULT_PHONE = '0900123456';
 const storefront = document.getElementById('storefrontContent');
 const heroPhoto = document.getElementById('heroPhoto');
 const menuContainer = document.getElementById('menuContainer');
@@ -124,7 +124,7 @@ function getPhoneNumber(value) {
 
 function getHotline() {
   const digits = getPhoneNumber(state.shop?.phone) || DEFAULT_PHONE;
-  return { digits, label: digits === DEFAULT_PHONE ? '0985 850 612' : digits };
+  return { digits, label: digits === DEFAULT_PHONE ? '0900 123 456' : digits };
 }
 
 function getSavedProfile() {
@@ -267,6 +267,7 @@ function connectPublicRealtime() {
 
 function renderHeader() {
   const { shop, shiftStatus } = state;
+  document.title = `${shop.name} · Đặt món trực tiếp`;
   document.getElementById('shopNameTop').textContent = shop.name;
   document.getElementById('heroShopName').textContent = shop.name;
   document.getElementById('heroTagline').textContent = shop.tagline;
@@ -277,9 +278,11 @@ function renderHeader() {
   phone.lastElementChild.textContent = hotline.label;
   const freeship = document.getElementById('heroFreeShip');
   freeship.title = shop.free_ship_zones_note || '';
-  if (SHOP_SLUG !== 'quan-nha-meo' && shop.free_ship_zones_note) {
+  if (shop.free_ship_zones_note) {
     const span = freeship.querySelector('span');
     if (span) span.textContent = shop.free_ship_zones_note;
+    const highlightFreeShip = document.getElementById('highlightFreeShip');
+    if (highlightFreeShip) highlightFreeShip.textContent = shop.free_ship_zones_note;
   }
   const hoursText = `${shop.morning_open || '09:30'}–${shop.morning_close || '14:00'} & ${shop.evening_open || '16:30'}–${shop.evening_close || '21:30'}`;
   const highlightHours = document.getElementById('highlightHours');
@@ -289,7 +292,7 @@ function renderHeader() {
   const footerMeta = document.getElementById('footerShopMeta');
   if (footerMeta) footerMeta.textContent = `${shop.address} · Hotline ${hotline.label} · Mở cửa ${hoursText}`;
   document.querySelector('#shippingZone option[value="other"]').textContent =
-    `Ngoài B8/B9 (+${formatVnd(shop.default_ship_fee || 15000)} phí ship)`;
+    `Khu vực xa hơn (+${formatVnd(shop.default_ship_fee || 15000)} phí ship)`;
 
   const strip = document.getElementById('shiftStrip');
   const compactShift = {
@@ -773,7 +776,7 @@ function updateCheckoutTotalsAndPaymentRules() {
   const trust = state.trust;
 
   let codAllowed = false;
-  let codReason = `Dành cho khách quen (≥1 đơn thành công), khu B8/B9, đơn ≤ ${formatVnd(maxCod)}`;
+  let codReason = `Dành cho khách quen (≥1 đơn thành công), trong vùng freeship, đơn ≤ ${formatVnd(maxCod)}`;
 
   if (trust) {
     if (trust.isBlacklisted) {
@@ -784,7 +787,7 @@ function updateCheckoutTotalsAndPaymentRules() {
       codReason = 'Khách đặt lần đầu cần chuyển khoản trước VietQR. Từ đơn thứ 2 sẽ mở khóa COD!';
     } else if (state.fulfillmentType === 'delivery' && zone === 'other') {
       codAllowed = false;
-      codReason = 'Giao ngoài khu B8/B9 cần chuyển khoản trước qua VietQR.';
+      codReason = 'Giao ngoài vùng freeship cần chuyển khoản trước qua VietQR.';
     } else if (total > maxCod) {
       codAllowed = false;
       codReason = `Đơn trên ${formatVnd(maxCod)} cần chuyển khoản trước qua VietQR để bếp yên tâm chế biến.`;

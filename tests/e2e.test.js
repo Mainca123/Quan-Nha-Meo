@@ -38,7 +38,7 @@ try {
   // 2. Public shop & 64+ real menu items check
   const shopRes = await api('/api/public/shop');
   assert.equal(shopRes.status, 200);
-  assert.equal(shopRes.data.shop.name, 'Quán Nhà Mèo');
+  assert.equal(shopRes.data.shop.name, 'Bếp Ngon Demo');
   assert.equal(shopRes.data.shop.is_closed_temp, false);
   assert.equal(shopRes.data.shop.close_reason, '');
   assert.ok(shopRes.data.items.length >= 60, `Expected >= 60 menu items, got ${shopRes.data.items.length}`);
@@ -129,7 +129,7 @@ try {
       id: 90001,
       gateway: 'MBBank',
       transactionDate: '2026-12-05 18:10:00',
-      accountNumber: '0985850612',
+      accountNumber: '0900123456',
       code: qrOrder.order_code,
       content: `${qrOrder.order_code} chuyen thieu`,
       transferType: 'in',
@@ -149,7 +149,7 @@ try {
       id: 90002,
       gateway: 'MBBank',
       transactionDate: '2026-12-05 18:10:30',
-      accountNumber: '0985850612',
+      accountNumber: '0900123456',
       code: qrOrder.order_code,
       content: `Chuyen khoan ${qrOrder.order_code} Quan Nha Meo`,
       transferType: 'in',
@@ -404,7 +404,7 @@ try {
   await checkGreeting('busy', true, '55 phút');
   assert.equal((await tryOrder()).status, 201);
   assert.equal((await patchStatus(adminShopUrl, adminHeaders, { is_overloaded: false })).status, 200);
-  await checkGreeting('open', true, 'Chào bạn đến với Quán Nhà Mèo');
+  await checkGreeting('open', true, 'Chào bạn đến với Bếp Ngon Demo');
   console.log('✓ Staff and admin closure, order blocking, status priority & Botcake v2 greeting passed!');
 
   // Verify storefront & unified staff portal routes all serve HTTP 200

@@ -94,7 +94,7 @@ async function callBotcakeSendContent(psid, data, useTag = true) {
   }
 }
 
-export async function sendOrderStatusNotification(order, psid, shopName = 'Quán Nhà Mèo') {
+export async function sendOrderStatusNotification(order, psid, shopName = 'Bếp Ngon Demo') {
   const recipientId = String(psid || '').trim();
   if (!recipientId || !isMessengerConfigured() || !order) return;
 
@@ -166,9 +166,9 @@ export function buildMessengerOrderUrl(publicBaseUrl, shopSlug, psid) {
 }
 
 export function buildShopStatusGreeting(shop, orderUrl) {
-  const name = shop.name || 'Quán Nhà Mèo';
+  const name = shop.name || 'Bếp Ngon Demo';
   let status = 'open';
-  let greetingText = `Chào bạn đến với ${name} 🐱🍜\nBạn có thể đặt món và nhận cập nhật đơn hàng ngay tại đây nhé!`;
+  let greetingText = `Chào bạn đến với ${name} 🍜\nBạn có thể đặt món và nhận cập nhật đơn hàng ngay tại đây nhé!`;
 
   if (Number(shop.is_closed_temp)) {
     status = 'closed';

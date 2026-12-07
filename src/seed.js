@@ -113,12 +113,12 @@ const MENU_DATA = [
     ],
   },
   {
-    name: 'Đặc Biệt Nhà Mèo',
+    name: 'Món Đặc Biệt',
     slug: 'dac-biet',
     optionType: 'special',
     items: [
       { name: 'Kimchi handmade (1kg)', price: 60000, desc: 'Kimchi cải thảo quán tự muối giòn ngon, ăn kèm mỳ hoặc cơm cực đỉnh' },
-      { name: 'Lẩu chua cay Nhà Mèo (Set nhỏ)', price: 99000, desc: 'Set lẩu chua cay cho 1-2 người (đặt trước 20 phút)' },
+      { name: 'Lẩu chua cay đặc biệt (Set nhỏ)', price: 99000, desc: 'Set lẩu chua cay cho 1-2 người (đặt trước 20 phút)' },
     ],
   },
 ];
@@ -169,8 +169,40 @@ export async function seedIfEmpty() {
     if (!nvUser) {
       await execute(
         'INSERT INTO users (shop_id, username, password_hash, full_name, phone, role) VALUES (?, ?, ?, ?, ?, ?)',
-        [shop.id, 'nv', hashPassword('nv123'), 'Nhân viên Quán Nhà Mèo', '0985850612', 'staff']
+        [shop.id, 'nv', hashPassword('nv123'), 'Nhân viên Demo', '0900123456', 'staff']
       );
+    }
+    // One-time migration from Quán Nhà Mèo branding to generic Demo branding
+    if (shop.name === 'Quán Nhà Mèo') {
+      await execute(
+        `UPDATE shops
+         SET name = ?, tagline = ?, address = ?, phone = ?, email = ?, free_ship_zones_note = ?,
+             bank_owner = CASE WHEN bank_owner = 'QUAN NHA MEO' THEN 'BEP NGON DEMO' ELSE bank_owner END,
+             bank_account = CASE WHEN bank_account = '0985850612' THEN '0900123456' ELSE bank_account END
+         WHERE id = ?`,
+        [
+          'Bếp Ngon Demo',
+          'Mỳ cay 7 cấp độ • Trà sữa • Trà trái cây • Đồ ăn vặt',
+          '123 Đường Trung Tâm · Giao nhanh 15–25 phút (Bản Demo)',
+          '0900123456',
+          'demo@bepngon.vn',
+          'Freeship bán kính 3km quanh quán',
+          shop.id,
+        ]
+      );
+      await execute(
+        "UPDATE categories SET name = 'Món Đặc Biệt' WHERE shop_id = ? AND name = 'Đặc Biệt Nhà Mèo'",
+        [shop.id]
+      );
+      await execute(
+        "UPDATE menu_items SET name = 'Lẩu chua cay đặc biệt (Set nhỏ)' WHERE shop_id = ? AND name = 'Lẩu chua cay Nhà Mèo (Set nhỏ)'",
+        [shop.id]
+      );
+      await execute("UPDATE users SET full_name = 'Chủ Quán Demo', phone = CASE WHEN phone = '0985850612' THEN '0900123456' ELSE phone END WHERE shop_id = ? AND full_name = 'Chủ Quán Nhà Mèo'", [shop.id]);
+      await execute("UPDATE users SET full_name = 'Nhân viên Demo', phone = CASE WHEN phone = '0985850612' THEN '0900123456' ELSE phone END WHERE shop_id = ? AND full_name = 'Nhân viên Quán Nhà Mèo'", [shop.id]);
+      await execute("UPDATE users SET full_name = 'Bếp Demo', phone = CASE WHEN phone = '0985850612' THEN '0900123456' ELSE phone END WHERE shop_id = ? AND full_name = 'Bếp Nhà Mèo'", [shop.id]);
+      await execute("UPDATE users SET full_name = 'Shipper Demo', phone = CASE WHEN phone = '0985850612' THEN '0900123456' ELSE phone END WHERE shop_id = ? AND full_name = 'Shipper Nhà Mèo'", [shop.id]);
+      shop = await queryOne('SELECT * FROM shops WHERE id = ?', [shop.id]);
     }
     return shop;
   }
@@ -184,11 +216,11 @@ export async function seedIfEmpty() {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       'quan-nha-meo',
-      'Quán Nhà Mèo',
-      'Mỳ cay 7 cấp độ • Trà sữa • Trà chanh • Đồ ăn vặt',
-      'Số 027, đường B15 - B8, P. Bình Minh, Lào Cai (gần cổng Phân hiệu ĐH Thái Nguyên)',
-      '0985850612',
-      'quannhameo99@gmail.com',
+      'Bếp Ngon Demo',
+      'Mỳ cay 7 cấp độ • Trà sữa • Trà trái cây • Đồ ăn vặt',
+      '123 Đường Trung Tâm · Giao nhanh 15–25 phút (Bản Demo)',
+      '0900123456',
+      'demo@bepngon.vn',
       '09:30',
       '14:00',
       '16:30',
@@ -198,20 +230,20 @@ export async function seedIfEmpty() {
       0,
       '',
       'MB',
-      '0985850612',
-      'QUAN NHA MEO',
+      '0900123456',
+      'BEP NGON DEMO',
       150000,
       15000,
-      'Freeship khu vực B8, đầu B9 & cổng Phân hiệu ĐH Thái Nguyên',
+      'Freeship bán kính 3km quanh quán',
     ]
   );
 
   // Seed default accounts (Admin + unified Staff account + legacy aliases for E2E compatibility)
   const users = [
-    { username: 'admin', password: 'admin123', full_name: 'Chủ Quán Nhà Mèo', phone: '0985850612', role: 'admin' },
-    { username: 'nv', password: 'nv123', full_name: 'Nhân viên Quán Nhà Mèo', phone: '0985850612', role: 'staff' },
-    { username: 'bep', password: 'bep123', full_name: 'Bếp Nhà Mèo', phone: '0985850612', role: 'kitchen' },
-    { username: 'ship', password: 'ship123', full_name: 'Shipper Nhà Mèo', phone: '0985850612', role: 'shipper' },
+    { username: 'admin', password: 'admin123', full_name: 'Chủ Quán Demo', phone: '0900123456', role: 'admin' },
+    { username: 'nv', password: 'nv123', full_name: 'Nhân viên Demo', phone: '0900123456', role: 'staff' },
+    { username: 'bep', password: 'bep123', full_name: 'Bếp Demo', phone: '0900123456', role: 'kitchen' },
+    { username: 'ship', password: 'ship123', full_name: 'Shipper Demo', phone: '0900123456', role: 'shipper' },
   ];
   for (const u of users) {
     await execute(
@@ -250,12 +282,12 @@ export async function seedIfEmpty() {
   await execute(
     `INSERT INTO customers (shop_id, phone, name, fb_name, last_address, successful_orders, boom_count, is_blacklisted, note)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [shopId, '0912345678', 'Linh Sinh Viên (Khách quen)', 'Linh Nguyen', 'KTX Phân hiệu ĐH Thái Nguyên, B9', 3, 0, 0, 'Khách quen ăn mỳ cay cấp 2, mở khóa COD']
+    [shopId, '0912345678', 'Minh Anh (Khách quen)', 'Minh Anh', 'Số 45 Đường Trung Tâm, Khu A', 3, 0, 0, 'Khách quen ăn mỳ cay cấp 2, mở khóa COD']
   );
   await execute(
     `INSERT INTO customers (shop_id, phone, name, fb_name, last_address, successful_orders, boom_count, is_blacklisted, note)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [shopId, '0999888777', 'Tài khoản test Bom Hàng', '', 'Khu B8', 0, 2, 1, 'Từng đặt không nghe máy 2 lần — Bắt buộc VietQR 100%']
+    [shopId, '0999888777', 'Tài khoản test Bom Hàng', '', 'Khu vực trung tâm', 0, 2, 1, 'Từng đặt không nghe máy 2 lần — Bắt buộc VietQR 100%']
   );
 
   shop = await queryOne('SELECT * FROM shops WHERE id = ?', [shopId]);

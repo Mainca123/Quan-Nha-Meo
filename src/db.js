@@ -141,13 +141,13 @@ async function createSchema() {
       is_paused INTEGER DEFAULT 0,
       pause_message TEXT DEFAULT '',
       bank_id TEXT DEFAULT 'MB',
-      bank_account TEXT DEFAULT '0985850612',
-      bank_owner TEXT DEFAULT 'QUAN NHA MEO',
+      bank_account TEXT DEFAULT '0900123456',
+      bank_owner TEXT DEFAULT 'BEP NGON DEMO',
       sepay_api_key TEXT DEFAULT 'quannhameo-sepay-key',
       sepay_prefix TEXT DEFAULT 'QNM',
       cod_max_amount INTEGER DEFAULT 150000,
       default_ship_fee INTEGER DEFAULT 15000,
-      free_ship_zones_note TEXT DEFAULT 'Freeship khu vực B8, đầu B9 & cổng Phân hiệu ĐH Thái Nguyên',
+      free_ship_zones_note TEXT DEFAULT 'Freeship bán kính 3km quanh quán',
       created_at ${tsDefault}
     )`,
 

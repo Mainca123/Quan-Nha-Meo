@@ -334,7 +334,7 @@ function computeShiftStatus(shop) {
 
 function buildVietQrUrl(shop, amount, orderCode) {
   const bankId = encodeURIComponent(shop.bank_id || 'MB');
-  const account = encodeURIComponent(shop.bank_account || '0985850612');
+  const account = encodeURIComponent(shop.bank_account || '0900123456');
   const cleanCode = String(orderCode || '').trim();
   const transferText = /^SEVQR\b/i.test(cleanCode) ? cleanCode : `SEVQR ${cleanCode}`;
   const des = encodeURIComponent(transferText);
@@ -364,8 +364,8 @@ function formatOrder(row) {
 function getBankInfo(shop) {
   return {
     bankId: shop.bank_id || 'MB',
-    bankAccount: shop.bank_account || '0985850612',
-    bankOwner: shop.bank_owner || 'QUAN NHA MEO',
+    bankAccount: shop.bank_account || '0900123456',
+    bankOwner: shop.bank_owner || 'BEP NGON DEMO',
   };
 }
 
@@ -790,7 +790,7 @@ async function handleApi(req, res, urlObj) {
           ? 'Số điện thoại này cần thanh toán chuyển khoản VietQR trước khi quán chế biến.'
           : 'Đơn này cần thanh toán trước qua VietQR (áp dụng cho khách mới, đơn trên ' +
             Number(shop.cod_max_amount || 150000).toLocaleString('vi-VN') +
-            'đ hoặc giao ngoài khu B8/B9).',
+            'đ hoặc giao ngoài vùng freeship).',
       });
     }
 
@@ -955,7 +955,7 @@ async function handleApi(req, res, urlObj) {
       }
       if (!['pending_payment', 'pending_confirm'].includes(orderRow.order_status)) {
         return sendJson(res, 400, {
-          error: 'Bếp đã bắt đầu chế biến nên không thể tự hủy. Vui lòng gọi hotline quán: ' + (shop.phone || '0985850612'),
+          error: 'Bếp đã bắt đầu chế biến nên không thể tự hủy. Vui lòng gọi hotline quán: ' + (shop.phone || '0900123456'),
         });
       }
       const nextPayStatus = orderRow.payment_status === 'paid' ? 'refund_needed' : orderRow.payment_status;
@@ -1901,7 +1901,7 @@ export async function startServer(port = PORT) {
   if (process.env.NODE_ENV === 'production' && isUsingWeakJwtSecret()) {
     console.warn('[SECURITY WARNING] JWT_SECRET đang dùng giá trị mặc định/yếu. Hãy đặt chuỗi bí mật ngẫu nhiên >= 32 ký tự!');
   }
-  console.log(`[Quán Nhà Mèo] Server running on http://localhost:${port} | DB: ${getDbType()} (${getDbSchema()}) | Storage: ${getActiveStorageDriver()} | RAM: ${mem} MB`);
+  console.log(`[Bếp Ngon Demo] Server running on http://localhost:${port} | DB: ${getDbType()} (${getDbSchema()}) | Storage: ${getActiveStorageDriver()} | RAM: ${mem} MB`);
   return server;
 }
 
